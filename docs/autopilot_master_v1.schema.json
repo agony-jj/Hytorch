@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hytorch.local/schemas/autopilot-master-v1.json",
+  "title": "Autopilot Master Agent v1 output",
+  "description": "Master 仅识别意图、模块启用状态和语义上下文，不生成子模块的具体配置。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "primary_intent",
+    "default_policy",
+    "shared_context",
+    "modules",
+    "clarification"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "status": {
+      "enum": ["ready", "needs_rephrase", "needs_more_info"]
+    },
+    "primary_intent": {
+      "enum": ["train", "benchmark", "monitor", "optimize", "report", "unknown"]
+    },
+    "default_policy": {
+      "description": "用户对采用模块默认设置的选择；不得由模型代替用户填写 allowed。",
+      "enum": ["undecided", "allowed", "declined"]
+    },
+    "shared_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["raw_input", "summary"],
+      "properties": {
+        "raw_input": { "type": "string" },
+        "summary": { "type": "string" }
+      }
+    },
+    "modules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "benchmark": { "$ref": "#/$defs/module" },
+        "training_builder": { "$ref": "#/$defs/module" },
+        "transfer_learning": { "$ref": "#/$defs/module" },
+        "gpu_monitor": { "$ref": "#/$defs/module" },
+        "operator_optimization": { "$ref": "#/$defs/module" },
+        "ps_training": { "$ref": "#/$defs/module" },
+        "reporter": { "$ref": "#/$defs/module" }
+      }
+    },
+    "clarification": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/clarification" }
+      ]
+    }
+  },
+  "$defs": {
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["activation", "context_summary", "evidence", "trigger"],
+      "properties": {
+        "activation": { "enum": ["on", "off", "conditional"] },
+        "context_summary": {
+          "type": "string",
+          "description": "按模块职责整理的用户要求，不是模块最终选择的配置；Benchmark 包含数据集、评价指标与可视化要求。"
+        },
+        "evidence": {
+          "description": "支撑模块摘要的用户原文连续片段；基础路由自动启用模块时允许为空。",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "trigger": {
+          "oneOf": [
+            { "type": "null" },
+            { "enum": ["resource_pressure", "training_anomaly"] }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "activation": { "const": "conditional" } } },
+          "then": { "properties": { "trigger": { "type": "string" } } },
+          "else": { "properties": { "trigger": { "type": "null" } } }
+        },
+        {
+          "if": { "properties": { "activation": { "const": "off" } } },
+          "then": {
+            "properties": {
+              "context_summary": { "const": "" },
+              "evidence": { "maxItems": 0 }
+            }
+          }
+        }
+      ]
+    },
+    "clarification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "message", "affected_modules", "missing_aspects"],
+      "properties": {
+        "kind": { "enum": ["intent_unclear", "insufficient_context"] },
+        "message": { "type": "string", "minLength": 1 },
+        "affected_modules": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "benchmark",
+              "training_builder",
+              "transfer_learning",
+              "gpu_monitor",
+              "operator_optimization",
+              "ps_training",
+              "reporter"
+            ]
+          }
+        },
+        "missing_aspects": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "ready" } } },
+      "then": {
+        "properties": {
+          "primary_intent": { "not": { "const": "unknown" } },
+          "modules": {
+            "required": [
+              "benchmark",
+              "training_builder",
+              "transfer_learning",
+              "gpu_monitor",
+              "operator_optimization",
+              "ps_training",
+              "reporter"
+            ]
+          },
+          "clarification": { "type": "null" }
+        }
+      },
+      "else": {
+        "properties": {
+          "modules": { "maxProperties": 0 },
+          "clarification": { "$ref": "#/$defs/clarification" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "needs_rephrase" } } },
+      "then": {
+        "properties": {
+          "primary_intent": { "const": "unknown" },
+          "clarification": {
+            "properties": {
+              "kind": { "const": "intent_unclear" },
+              "affected_modules": { "maxItems": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "needs_more_info" } } },
+      "then": {
+        "properties": {
+          "primary_intent": { "not": { "const": "unknown" } },
+          "clarification": {
+            "properties": {
+              "kind": { "const": "insufficient_context" },
+              "affected_modules": { "minItems": 1 }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

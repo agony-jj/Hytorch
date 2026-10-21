@@ -1,0 +1,372 @@
+:root {
+  color-scheme: light;
+  --bg: #f3f6f8;
+  --surface: #ffffff;
+  --surface-muted: #edf2f5;
+  --ink: #17202a;
+  --muted: #5d6975;
+  --line: #d7e0e7;
+  --accent: #1769aa;
+  --accent-strong: #0d4f84;
+  --ok: #16805a;
+  --bad: #b73535;
+  --warn: #936115;
+  --shadow: 0 18px 45px rgba(27, 43, 56, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body.teaching-console {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    linear-gradient(135deg, rgba(23, 105, 170, 0.08), transparent 34%),
+    linear-gradient(315deg, rgba(22, 128, 90, 0.08), transparent 32%),
+    var(--bg);
+  color: var(--ink);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+button,
+textarea {
+  font: inherit;
+}
+
+button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 38px;
+  padding: 0 14px;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+button:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid rgba(23, 105, 170, 0.25);
+  outline-offset: 2px;
+}
+
+.topbar {
+  align-items: center;
+  display: flex;
+  gap: 24px;
+  justify-content: space-between;
+  padding: 28px 32px 18px;
+}
+
+.eyebrow,
+.section-kicker {
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0;
+  margin: 0 0 4px;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  font-size: clamp(28px, 4vw, 44px);
+  line-height: 1.05;
+  margin-bottom: 8px;
+}
+
+h2 {
+  font-size: 18px;
+  line-height: 1.2;
+  margin-bottom: 0;
+}
+
+.subtitle {
+  color: var(--muted);
+  margin-bottom: 0;
+}
+
+.status-strip {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.badge {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 800;
+  min-height: 34px;
+  padding: 0 12px;
+}
+
+.badge.ok {
+  border-color: rgba(22, 128, 90, 0.4);
+  color: var(--ok);
+}
+
+.badge.bad {
+  border-color: rgba(183, 53, 53, 0.4);
+  color: var(--bad);
+}
+
+.badge.warn {
+  border-color: rgba(147, 97, 21, 0.4);
+  color: var(--warn);
+}
+
+.dashboard {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(260px, 1.05fr) minmax(320px, 1.35fr) minmax(260px, 1fr);
+  grid-template-areas:
+    "input flow result"
+    "health request response"
+    "metrics metrics metrics";
+  padding: 0 32px 32px;
+}
+
+.panel {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(215, 224, 231, 0.9);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  min-width: 0;
+  padding: 18px;
+}
+
+.panel-heading {
+  align-items: flex-start;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.input-panel { grid-area: input; }
+.flow-panel { grid-area: flow; }
+.result-panel { grid-area: result; }
+.health-panel { grid-area: health; }
+.request-panel { grid-area: request; }
+.response-panel { grid-area: response; }
+.metrics-panel { grid-area: metrics; }
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.primary-button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  margin-top: 12px;
+  width: 100%;
+}
+
+.primary-button:hover {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+
+.ghost-button {
+  background: transparent;
+}
+
+textarea {
+  background: #0f1720;
+  border: 1px solid #233242;
+  border-radius: 8px;
+  color: #e7edf3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  min-height: 190px;
+  padding: 14px;
+  resize: vertical;
+  width: 100%;
+}
+
+pre,
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+pre {
+  background: #0f1720;
+  border-radius: 8px;
+  color: #e7edf3;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.flow-steps {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.flow-step {
+  align-items: flex-start;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 116px;
+  padding: 14px;
+  transition: background 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+.flow-step span {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.flow-step strong {
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.flow-step.active {
+  background: #e3f1fb;
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.result-grid,
+.metrics-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.result-grid {
+  grid-template-columns: 1fr 1fr;
+}
+
+.result-item,
+.metrics-grid div {
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+  padding: 12px;
+}
+
+.result-item.wide {
+  grid-column: 1 / -1;
+}
+
+.result-item span,
+.metrics-grid span {
+  color: var(--muted);
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+
+.result-item strong,
+.metrics-grid strong {
+  font-size: 24px;
+}
+
+.result-item code {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.metrics-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.error-box {
+  background: #fff1f1;
+  border: 1px solid rgba(183, 53, 53, 0.35);
+  border-radius: 8px;
+  color: var(--bad);
+  font-weight: 800;
+  margin-top: 12px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sr-only {
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  width: 1px;
+}
+
+@media (max-width: 1100px) {
+  .dashboard {
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      "input result"
+      "flow flow"
+      "health request"
+      "response response"
+      "metrics metrics";
+  }
+
+  .metrics-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .topbar {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 22px 16px 14px;
+  }
+
+  .status-strip {
+    justify-content: flex-start;
+  }
+
+  .dashboard {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "input"
+      "flow"
+      "result"
+      "health"
+      "request"
+      "response"
+      "metrics";
+    padding: 0 16px 22px;
+  }
+
+  .flow-steps,
+  .metrics-grid,
+  .result-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package hytorch.serving.v1;
+
+service HyTorchPredictor {
+  rpc Ping(PingRequest) returns (PingResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc Predict(PredictRequest) returns (PredictResponse);
+}
+
+message PingRequest {}
+
+message PingResponse {
+  int32 code = 1;
+  string message = 2;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  int32 code = 1;
+  string status = 2;
+  bool model_loaded = 3;
+  string model_name = 4;
+  string model_version = 5;
+  string weight_format = 6;
+}
+
+message PredictRequest {
+  string request_id = 1;
+  repeated float input = 2;
+}
+
+message PredictResponse {
+  int32 code = 1;
+  string message = 2;
+  string request_id = 3;
+  repeated float prediction = 4;
+  int32 label = 5;
+  double time_ms = 6;
+}

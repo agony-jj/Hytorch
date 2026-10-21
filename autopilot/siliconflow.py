@@ -1,0 +1,67 @@
+"""Minimal SiliconFlow Chat Completions adapter using the standard library."""
+
+from __future__ import annotations
+
+import json
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+class ModelTransportError(Exception):
+    """Network or provider failure, distinct from ambiguous user intent."""
+
+
+class SiliconFlowModel:
+    URL = "https://api.siliconflow.cn/v1/chat/completions"
+    MODEL = "Pro/zai-org/GLM-5.1"
+
+    def __init__(self, api_key: str, timeout: float = 120.0):
+        if not api_key or not api_key.strip():
+            raise ValueError("运行时必须提供 API Key")
+        self._api_key = api_key
+        self.timeout = timeout
+
+    def complete(self, messages: list[dict[str, str]]) -> str:
+        payload = json.dumps({
+            "model": self.MODEL,
+            "messages": messages,
+            "response_format": {"type": "json_object"},
+            "stream": False,
+            "max_tokens": 8192,
+        }, ensure_ascii=False).encode("utf-8")
+        request = Request(
+            self.URL,
+            data=payload,
+            headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                body = json.load(response)
+        except HTTPError as exc:
+            detail = ""
+            try:
+                error_body = json.loads(exc.read(4096).decode("utf-8", errors="replace"))
+                if isinstance(error_body, dict):
+                    error = error_body.get("error", error_body)
+                    if isinstance(error, dict):
+                        detail = str(error.get("message", ""))
+            except (OSError, ValueError, UnicodeError):
+                pass
+            detail = detail.replace(self._api_key, "[REDACTED]")[:240]
+            suffix = f"：{detail}" if detail else ""
+            raise ModelTransportError(f"SiliconFlow 请求失败，HTTP {exc.code}{suffix}") from None
+        except (URLError, TimeoutError, OSError) as exc:
+            raise ModelTransportError(f"SiliconFlow 连接失败：{type(exc).__name__}") from None
+        except (ValueError, UnicodeError):
+            raise ModelTransportError("SiliconFlow 返回了无法解析的响应") from None
+        try:
+            choice = body["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise ModelTransportError("SiliconFlow 输出达到 token 上限，JSON 可能被截断")
+            content = choice["message"]["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError
+            return content
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise ModelTransportError("SiliconFlow 响应缺少有效文本内容") from None

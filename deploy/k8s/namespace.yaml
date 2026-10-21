@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hytorch-demo
+  labels:
+    app.kubernetes.io/name: hytorch-demo
+    app.kubernetes.io/part-of: hytorch

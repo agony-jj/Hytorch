@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hytorch-dashboard
+  namespace: hytorch-demo
+  labels:
+    app: hytorch-dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hytorch-dashboard
+  template:
+    metadata:
+      labels:
+        app: hytorch-dashboard
+    spec:
+      containers:
+        - name: dashboard
+          image: hytorch-demo:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python"]
+          args:
+            - serving/train_dashboard.py
+            - --runs_dir
+            - $(RUNS_DIR)
+            - --host
+            - 0.0.0.0
+            - --port
+            - $(DASHBOARD_PORT)
+          envFrom:
+            - configMapRef:
+                name: hytorch-config
+          ports:
+            - name: http
+              containerPort: 8010
+          volumeMounts:
+            - name: runs
+              mountPath: /app/runs
+          readinessProbe:
+            httpGet:
+              path: /train
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/runs
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+      volumes:
+        - name: runs
+          persistentVolumeClaim:
+            claimName: hytorch-runs-pvc

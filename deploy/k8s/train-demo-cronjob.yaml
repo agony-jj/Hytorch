@@ -1,0 +1,40 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: hytorch-train-demo-refresh
+  namespace: hytorch-demo
+  labels:
+    app: hytorch-train-demo-refresh
+spec:
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: hytorch-train-demo-refresh
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: generate-demo-run
+              image: hytorch-demo:latest
+              imagePullPolicy: IfNotPresent
+              command: ["python"]
+              args:
+                - examples/phase4_dashboard_demo.py
+                - --runs-dir
+                - $(RUNS_DIR)
+              envFrom:
+                - configMapRef:
+                    name: hytorch-config
+              volumeMounts:
+                - name: runs
+                  mountPath: /app/runs
+          volumes:
+            - name: runs
+              persistentVolumeClaim:
+                claimName: hytorch-runs-pvc

@@ -1,0 +1,248 @@
+{
+  "direction": "TB",
+  "nodes": [
+    {
+      "id": "start",
+      "label": "用户输入 / Master 输出",
+      "width": 210,
+      "height": 58,
+      "style": "ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=15;"
+    },
+    {
+      "id": "scheduler",
+      "label": "调度器\n校验 Master 输出\n激活完整任务图中的节点\n分发共享上下文与模块摘要",
+      "width": 270,
+      "height": 100,
+      "style": "rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "benchmark",
+      "label": "Benchmark Agent\n确定数据集 / 指标 / 可视化\n输出选用内容与原因",
+      "width": 260,
+      "height": 88,
+      "style": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "builder",
+      "label": "Train Builder\n接收 Benchmark 结果\n构建数据处理、网络与训练配置",
+      "width": 270,
+      "height": 88,
+      "style": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "transfer_gate",
+      "label": "启用迁移学习？",
+      "width": 160,
+      "height": 90,
+      "style": "rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "transfer",
+      "label": "Transfer Learning Agent\n准备参数 / 权重迁移",
+      "width": 245,
+      "height": 78,
+      "style": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "train_begin",
+      "label": "进入训练\n固定本轮基线配置",
+      "width": 220,
+      "height": 70,
+      "style": "rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "train_chunk",
+      "label": "训练 K 轮\n记录指标与资源状态",
+      "width": 220,
+      "height": 70,
+      "style": "rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "done_gate",
+      "label": "训练结束？",
+      "width": 160,
+      "height": 90,
+      "style": "rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "checkpoint_gate",
+      "label": "已到检查点且\n启用监控 / 调度？",
+      "width": 180,
+      "height": 100,
+      "style": "rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "monitor",
+      "label": "GPU Monitor Agent\n采集显存 / 利用率 / 异常\n输出结构化监控事件",
+      "width": 260,
+      "height": 88,
+      "style": "rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "opt_gate",
+      "label": "需要优化且相关\nAgent 已启用？",
+      "width": 185,
+      "height": 100,
+      "style": "rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "strategy",
+      "label": "调度器依据规则和 Memory\n只选择一个优化策略",
+      "width": 270,
+      "height": 74,
+      "style": "rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "operator",
+      "label": "Operator Optimization Agent\n执行单一算子策略",
+      "width": 260,
+      "height": 78,
+      "style": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "ps",
+      "label": "PS Training Agent\n执行单一训练策略",
+      "width": 250,
+      "height": 78,
+      "style": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "effect",
+      "label": "优化轮次结束\n对比基线与当前指标\n计算策略效果",
+      "width": 245,
+      "height": 88,
+      "style": "rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "memory",
+      "label": "Memory\n写入策略、上下文、指标与效果",
+      "width": 260,
+      "height": 88,
+      "style": "shape=cylinder3;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "reporter",
+      "label": "Reporter\n汇总 Benchmark 理由、训练配置/指标\n模块 trace 与优化历史",
+      "width": 290,
+      "height": 100,
+      "style": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;"
+    },
+    {
+      "id": "end",
+      "label": "输出训练报告",
+      "width": 190,
+      "height": 58,
+      "style": "ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=15;"
+    }
+  ],
+  "edges": [
+    {
+      "source": "start",
+      "target": "scheduler"
+    },
+    {
+      "source": "scheduler",
+      "target": "benchmark",
+      "label": "启用并传入上下文"
+    },
+    {
+      "source": "benchmark",
+      "target": "builder",
+      "label": "配置与选用原因"
+    },
+    {
+      "source": "builder",
+      "target": "transfer_gate"
+    },
+    {
+      "source": "transfer_gate",
+      "target": "transfer",
+      "label": "是"
+    },
+    {
+      "source": "transfer_gate",
+      "target": "train_begin",
+      "label": "否"
+    },
+    {
+      "source": "transfer",
+      "target": "train_begin",
+      "label": "迁移参数"
+    },
+    {
+      "source": "train_begin",
+      "target": "train_chunk"
+    },
+    {
+      "source": "train_chunk",
+      "target": "done_gate"
+    },
+    {
+      "source": "done_gate",
+      "target": "reporter",
+      "label": "是"
+    },
+    {
+      "source": "done_gate",
+      "target": "checkpoint_gate",
+      "label": "否"
+    },
+    {
+      "source": "checkpoint_gate",
+      "target": "monitor",
+      "label": "是"
+    },
+    {
+      "source": "checkpoint_gate",
+      "target": "train_chunk",
+      "label": "否"
+    },
+    {
+      "source": "monitor",
+      "target": "opt_gate",
+      "label": "监控结果"
+    },
+    {
+      "source": "opt_gate",
+      "target": "strategy",
+      "label": "是"
+    },
+    {
+      "source": "opt_gate",
+      "target": "train_chunk",
+      "label": "否"
+    },
+    {
+      "source": "strategy",
+      "target": "operator",
+      "label": "算子策略"
+    },
+    {
+      "source": "strategy",
+      "target": "ps",
+      "label": "PS 策略"
+    },
+    {
+      "source": "operator",
+      "target": "effect"
+    },
+    {
+      "source": "ps",
+      "target": "effect"
+    },
+    {
+      "source": "effect",
+      "target": "memory",
+      "label": "每次优化轮次"
+    },
+    {
+      "source": "memory",
+      "target": "train_chunk",
+      "label": "下一轮训练"
+    },
+    {
+      "source": "reporter",
+      "target": "end"
+    }
+  ]
+}

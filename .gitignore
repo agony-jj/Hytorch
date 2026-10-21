@@ -1,0 +1,57 @@
+# Python environments, caches and native build products
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+.hytorch_build/
+.matplotlib_cache/
+*.o
+*.so
+*.dll
+*.dylib
+
+# Local credentials and editor/OS files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.idea/
+.vscode/
+.DS_Store
+._*
+__MACOSX/
+*.textClipping
+.tmp/
+*.tmp
+
+# Downloaded datasets and generated training artifacts
+data/
+/runs/
+/autopilot_runs/
+/outputs/
+logs/
+*.log
+events.out.tfevents.*
+*.npz
+*.npy
+*.pt
+*.pth
+*.ckpt
+*.onnx
+/model.json
+/test_cnn/training_history.csv
+/test_cnn/model.png
+/test_cnn/svhn_samples.png
+
+# External checkout and unrelated local document tool
+/reference/
+/build_listening_review_doc.py

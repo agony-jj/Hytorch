@@ -1,0 +1,9 @@
+numpy
+onnx
+onnxruntime
+flask
+requests
+grpcio
+protobuf
+tensorboard
+matplotlib

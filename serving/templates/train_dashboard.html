@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HyTorch Training Dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='train_dashboard.css') }}">
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════
+     Topbar
+═══════════════════════════════════════════════════════ -->
+<header class="topbar">
+  <div class="topbar-brand">
+    <svg class="brand-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 2L2 7l10 5 10-5-10-5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M2 17l10 5 10-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M2 12l10 5 10-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <p class="eyebrow">HyTorch · 实时训练监控</p>
+      <h1>Training Dashboard</h1>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="liveBadge" class="badge-live" title="实时更新中">LIVE</span>
+    <button id="refreshBtn" class="btn btn-primary" type="button">刷新数据</button>
+  </div>
+</header>
+
+<!-- ══════════════════════════════════════════════════════
+     Main layout
+═══════════════════════════════════════════════════════ -->
+<main class="layout">
+
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar">
+    <div class="section-header">
+      <span class="section-title">训练记录</span>
+      <span id="runCount" class="run-count-badge">0</span>
+    </div>
+    <div id="runList" class="run-list" role="listbox" aria-label="Run 列表"></div>
+  </aside>
+
+  <!-- ── Workspace ── -->
+  <section class="workspace">
+
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <label class="ctrl-label">
+        <span>指标选择</span>
+        <select id="metricSelect" aria-label="选择指标"></select>
+      </label>
+      <label class="ctrl-label">
+        <span>记录粒度</span>
+        <select id="recordTypeSelect" aria-label="记录类型">
+          <option value="epoch">Epoch</option>
+          <option value="batch">Batch</option>
+        </select>
+      </label>
+      <div class="toolbar-actions">
+        <button id="compareBtn" class="btn" type="button">多 Run 对比</button>
+        <button id="exportBtn" class="btn" type="button">导出报告</button>
+      </div>
+    </div>
+
+    <!-- KPI Strip -->
+    <section class="kpi-strip" aria-label="训练关键指标">
+      <div class="kpi-card" data-accent="blue">
+        <span class="kpi-label">EPOCH</span>
+        <strong id="kpiEpoch" class="kpi-value">—</strong>
+      </div>
+      <div class="kpi-card" data-accent="red">
+        <span class="kpi-label">LOSS</span>
+        <strong id="kpiLoss" class="kpi-value">—</strong>
+      </div>
+      <div class="kpi-card" data-accent="green">
+        <span class="kpi-label">ACCURACY</span>
+        <strong id="kpiAccuracy" class="kpi-value">—</strong>
+      </div>
+      <div class="kpi-card" data-accent="amber">
+        <span class="kpi-label">SAMPLES / SEC</span>
+        <strong id="kpiSpeed" class="kpi-value">—</strong>
+      </div>
+    </section>
+
+    <!-- Primary chart grid  (3 columns, loss spans 2) -->
+    <div class="dashboard-grid">
+
+      <section class="panel chart-panel wide">
+        <div class="panel-head">
+          <h2>损失曲线 <span class="panel-sub">Loss / Val Loss</span></h2>
+          <span id="lossMeta" class="meta-tag"></span>
+        </div>
+        <div class="canvas-wrap">
+          <img id="lossPlot" class="plot-image" alt="Matplotlib loss plot">
+          <div class="c-overlay" id="lossOverlay">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+            <span>请选择左侧 Run</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel chart-panel">
+        <div class="panel-head">
+          <h2>准确率 <span class="panel-sub">Accuracy</span></h2>
+          <span id="accuracyMeta" class="meta-tag"></span>
+        </div>
+        <div class="canvas-wrap">
+          <img id="accuracyPlot" class="plot-image" alt="Matplotlib accuracy plot">
+          <div class="c-overlay" id="accuracyOverlay">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+            <span>请选择左侧 Run</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel chart-panel">
+        <div class="panel-head">
+          <h2>梯度范数 <span class="panel-sub">Grad Norm</span></h2>
+          <span id="gradNormMeta" class="meta-tag"></span>
+        </div>
+        <div class="canvas-wrap">
+          <img id="gradNormPlot" class="plot-image" alt="Matplotlib gradient norm plot">
+          <div class="c-overlay" id="gradNormOverlay">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+            <span>请选择左侧 Run</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel chart-panel">
+        <div class="panel-head">
+          <h2>权重分布 <span class="panel-sub">Weight Histogram</span></h2>
+          <span id="weightMeta" class="meta-tag"></span>
+        </div>
+        <div class="canvas-wrap">
+          <img id="weightHistogramPlot" class="plot-image" alt="Matplotlib weight histogram">
+          <div class="c-overlay" id="weightOverlay">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <rect x="3" y="6" width="4" height="15" rx="1"/>
+              <rect x="10" y="10" width="4" height="11" rx="1"/>
+              <rect x="17" y="3" width="4" height="18" rx="1"/>
+            </svg>
+            <span>暂无权重分布数据</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel chart-panel">
+        <div class="panel-head">
+          <h2>梯度分布 <span class="panel-sub">Gradient Histogram</span></h2>
+          <span id="gradientMeta" class="meta-tag"></span>
+        </div>
+        <div class="canvas-wrap">
+          <img id="gradientHistogramPlot" class="plot-image" alt="Matplotlib gradient histogram">
+          <div class="c-overlay" id="gradientOverlay">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <rect x="3" y="6" width="4" height="15" rx="1"/>
+              <rect x="10" y="10" width="4" height="11" rx="1"/>
+              <rect x="17" y="3" width="4" height="18" rx="1"/>
+            </svg>
+            <span>暂无梯度分布数据</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel chart-panel">
+        <div class="panel-head">
+          <h2>权重热图 <span class="panel-sub">Weight Heatmap</span></h2>
+          <span id="heatmapMeta" class="meta-tag"></span>
+        </div>
+        <div class="canvas-wrap">
+          <img id="heatmapPlot" class="plot-image" alt="Matplotlib weight heatmap">
+          <div class="c-overlay" id="heatmapOverlay">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1"/>
+              <rect x="14" y="3" width="7" height="7" rx="1"/>
+              <rect x="3" y="14" width="7" height="7" rx="1"/>
+              <rect x="14" y="14" width="7" height="7" rx="1"/>
+            </svg>
+            <span>暂无热图数据</span>
+          </div>
+        </div>
+      </section>
+
+    </div><!-- /dashboard-grid -->
+
+    <!-- Lower panels: single-metric + run summary -->
+    <div class="lower-panels">
+      <section class="panel">
+        <div class="panel-head">
+          <h2 id="chartTitle">单指标曲线</h2>
+          <span id="chartMeta" class="meta-tag"></span>
+        </div>
+        <div class="canvas-wrap">
+          <img id="metricPlot" class="plot-image" alt="Matplotlib selected metric plot">
+          <div class="c-overlay" id="metricOverlay">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+            <span>请选择上方指标查看曲线</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel summary-panel">
+        <div class="panel-head">
+          <h2>Run 摘要</h2>
+        </div>
+        <pre id="runSummary" class="summary">选择左侧 Run 以查看摘要信息。</pre>
+      </section>
+    </div><!-- /lower-panels -->
+
+    <!-- Compare panel -->
+    <section class="panel compare-panel">
+      <div class="panel-head">
+        <h2>多 Run 对比</h2>
+        <span id="compareMeta" class="meta-tag"></span>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="compareChart"></canvas>
+        <div class="c-overlay" id="compareOverlay">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+          </svg>
+          <span>勾选多个 Run 后点击"多 Run 对比"</span>
+        </div>
+      </div>
+    </section>
+
+  </section><!-- /workspace -->
+</main>
+
+<div id="toast" class="toast" hidden role="alert" aria-live="assertive"></div>
+<script src="{{ url_for('static', filename='train_dashboard.js') }}"></script>
+</body>
+</html>

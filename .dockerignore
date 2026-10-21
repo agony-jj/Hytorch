@@ -1,0 +1,22 @@
+.DS_Store
+.git
+.idea
+.vscode
+.pytest_cache
+__pycache__/
+*.py[cod]
+*.so
+*.dylib
+*.dll
+*.o
+*.log
+
+# Large local datasets and generated artifacts are mounted or generated at runtime.
+contrast_exp/**/data/
+test_cnn/data/
+reference/how-to-optimize-gemm-master/src/HowToOptimizeGemm.tar.gz
+runs/
+
+# Local build/cache outputs.
+.hytorch_build/
+docs/superpowers/

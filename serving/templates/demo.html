@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HyTorch 模型服务演示</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='demo.css') }}">
+</head>
+<body class="teaching-console">
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">HyTorch 模型服务化</p>
+      <h1>HyTorch 模型服务演示</h1>
+      <p class="subtitle">客户端 / 服务端 · HTTP JSON · Predictor 封装 · 运行指标</p>
+    </div>
+    <div class="status-strip" aria-label="服务状态">
+      <span class="badge" id="pingBadge">/ping -</span>
+      <span class="badge" id="healthBadge">/health -</span>
+      <span class="badge" id="lastHttpBadge">HTTP -</span>
+      <button class="ghost-button" id="refreshBtn" type="button">刷新状态</button>
+    </div>
+  </header>
+
+  <main class="dashboard">
+    <section class="panel input-panel" aria-labelledby="inputTitle">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">客户端</p>
+          <h2 id="inputTitle">客户端输入</h2>
+        </div>
+      </div>
+      <div class="button-row">
+        <button id="loadValidBtn" type="button">正确示例</button>
+        <button id="loadInvalidBtn" type="button">错误示例</button>
+        <button class="ghost-button" id="clearBtn" type="button">清空</button>
+      </div>
+      <label class="sr-only" for="inputJson">预测请求 JSON</label>
+      <textarea id="inputJson" spellcheck="false"></textarea>
+      <button class="primary-button" id="predictBtn" type="button">发送预测请求</button>
+    </section>
+
+    <section class="panel flow-panel" aria-labelledby="flowTitle">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">调用链路</p>
+          <h2 id="flowTitle">服务调用流程</h2>
+        </div>
+      </div>
+      <div class="flow-steps" aria-label="服务调用流程">
+        <div class="flow-step" id="stepInput">
+          <span>01</span>
+          <strong>客户端输入</strong>
+        </div>
+        <div class="flow-step" id="stepRequest">
+          <span>02</span>
+          <strong>HTTP 请求</strong>
+        </div>
+        <div class="flow-step" id="stepPredictor">
+          <span>03</span>
+          <strong>Predictor 封装</strong>
+        </div>
+        <div class="flow-step" id="stepModel">
+          <span>04</span>
+          <strong>HyTorch 模型</strong>
+        </div>
+        <div class="flow-step" id="stepResponse">
+          <span>05</span>
+          <strong>JSON 响应</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel result-panel" aria-labelledby="resultTitle">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">输出结果</p>
+          <h2 id="resultTitle">预测结果</h2>
+        </div>
+      </div>
+      <div class="result-grid">
+        <div class="result-item wide">
+          <span>prediction</span>
+          <code id="predictionValue">-</code>
+        </div>
+        <div class="result-item">
+          <span>label</span>
+          <strong id="labelValue">-</strong>
+        </div>
+        <div class="result-item">
+          <span>time_ms</span>
+          <strong id="timeValue">-</strong>
+        </div>
+      </div>
+      <div class="error-box" id="errorBox" hidden></div>
+    </section>
+
+    <section class="panel health-panel" aria-labelledby="healthTitle">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">健康检查</p>
+          <h2 id="healthTitle">服务状态</h2>
+        </div>
+      </div>
+      <pre id="healthJson">{}</pre>
+    </section>
+
+    <section class="panel request-panel" aria-labelledby="requestTitle">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">协议内容</p>
+          <h2 id="requestTitle">HTTP 请求</h2>
+        </div>
+      </div>
+      <pre id="requestJson">{}</pre>
+    </section>
+
+    <section class="panel response-panel" aria-labelledby="responseTitle">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">协议内容</p>
+          <h2 id="responseTitle">HTTP 响应</h2>
+        </div>
+      </div>
+      <pre id="responseJson">{}</pre>
+    </section>
+
+    <section class="panel metrics-panel" aria-labelledby="metricsTitle">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">可观测性</p>
+          <h2 id="metricsTitle">运行指标</h2>
+        </div>
+      </div>
+      <div class="metrics-grid">
+        <div><span>total_requests</span><strong id="mTotal">0</strong></div>
+        <div><span>success_requests</span><strong id="mSuccess">0</strong></div>
+        <div><span>failed_requests</span><strong id="mFailed">0</strong></div>
+        <div><span>avg_latency_ms</span><strong id="mAvg">0</strong></div>
+        <div><span>max_latency_ms</span><strong id="mMax">0</strong></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='demo.js') }}"></script>
+</body>
+</html>

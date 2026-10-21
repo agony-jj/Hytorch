@@ -1,0 +1,136 @@
+<mxfile>
+  <diagram id="autolayout" name="Page-1">
+    <mxGraphModel dx="800" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="700" pageHeight="1980" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="start" value="用户输入 / Master 输出" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="360" y="0" width="210" height="58" as="geometry"/>
+        </mxCell>
+        <mxCell id="scheduler" value="调度器&#xa;校验 Master 输出&#xa;激活完整任务图中的节点&#xa;分发共享上下文与模块摘要" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="330" y="90" width="270" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="benchmark" value="Benchmark Agent&#xa;确定数据集 / 指标 / 可视化&#xa;输出选用内容与原因" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="330" y="230" width="260" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="builder" value="Train Builder&#xa;接收 Benchmark 结果&#xa;构建数据处理、网络与训练配置" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="330" y="350" width="270" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="transfer_gate" value="启用迁移学习？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="380" y="480" width="160" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="transfer" value="Transfer Learning Agent&#xa;准备参数 / 权重迁移" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="270" y="600" width="245" height="78" as="geometry"/>
+        </mxCell>
+        <mxCell id="train_begin" value="进入训练&#xa;固定本轮基线配置" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="350" y="720" width="220" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="train_chunk" value="训练 K 轮&#xa;记录指标与资源状态" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="350" y="820" width="220" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="done_gate" value="训练结束？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="300" y="930" width="160" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="checkpoint_gate" value="已到检查点且&#xa;启用监控 / 调度？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1060" width="180" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="monitor" value="GPU Monitor Agent&#xa;采集显存 / 利用率 / 异常&#xa;输出结构化监控事件" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="0" y="1190" width="260" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="opt_gate" value="需要优化且相关&#xa;Agent 已启用？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="200" y="1320" width="185" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="strategy" value="调度器依据规则和 Memory&#xa;只选择一个优化策略" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="160" y="1450" width="270" height="74" as="geometry"/>
+        </mxCell>
+        <mxCell id="operator" value="Operator Optimization Agent&#xa;执行单一算子策略" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1560" width="260" height="78" as="geometry"/>
+        </mxCell>
+        <mxCell id="ps" value="PS Training Agent&#xa;执行单一训练策略" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="310" y="1560" width="250" height="78" as="geometry"/>
+        </mxCell>
+        <mxCell id="effect" value="优化轮次结束&#xa;对比基线与当前指标&#xa;计算策略效果" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="310" y="1680" width="245" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="memory" value="Memory&#xa;写入策略、上下文、指标与效果" style="shape=cylinder3;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="380" y="1800" width="260" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="reporter" value="Reporter&#xa;汇总 Benchmark 理由、训练配置/指标&#xa;模块 trace 与优化历史" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="230" y="1060" width="290" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="end" value="输出训练报告" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1f2937;fontFamily=Microsoft YaHei;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="280" y="1210" width="190" height="58" as="geometry"/>
+        </mxCell>
+        <mxCell id="e0" value="" style="html=1;rounded=0;" edge="1" parent="1" source="start" target="scheduler">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="460" y="60"/><mxPoint x="460" y="80"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e1" value="启用并传入上下文" style="html=1;rounded=0;" edge="1" parent="1" source="scheduler" target="benchmark">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="460" y="190"/><mxPoint x="460" y="220"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e2" value="配置与选用原因" style="html=1;rounded=0;" edge="1" parent="1" source="benchmark" target="builder">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="460" y="320"/><mxPoint x="460" y="340"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e3" value="" style="html=1;rounded=0;" edge="1" parent="1" source="builder" target="transfer_gate">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="460" y="440"/><mxPoint x="460" y="470"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e4" value="是" style="html=1;rounded=0;" edge="1" parent="1" source="transfer_gate" target="transfer">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="450" y="570"/><mxPoint x="450" y="590"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e5" value="否" style="html=1;rounded=0;" edge="1" parent="1" source="transfer_gate" target="train_begin">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="530" y="570"/><mxPoint x="530" y="710"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e6" value="迁移参数" style="html=1;rounded=0;" edge="1" parent="1" source="transfer" target="train_begin">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="430" y="680"/><mxPoint x="430" y="710"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e7" value="" style="html=1;rounded=0;" edge="1" parent="1" source="train_begin" target="train_chunk">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="460" y="790"/><mxPoint x="460" y="810"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e8" value="" style="html=1;rounded=0;" edge="1" parent="1" source="train_chunk" target="done_gate">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="410" y="890"/><mxPoint x="410" y="920"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e9" value="是" style="html=1;rounded=0;" edge="1" parent="1" source="done_gate" target="reporter">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="380" y="1020"/><mxPoint x="380" y="1040"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e10" value="否" style="html=1;rounded=0;" edge="1" parent="1" source="done_gate" target="checkpoint_gate">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="230" y="970"/><mxPoint x="160" y="970"/><mxPoint x="160" y="970"/><mxPoint x="160" y="970"/><mxPoint x="160" y="1040"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e11" value="是" style="html=1;rounded=0;" edge="1" parent="1" source="checkpoint_gate" target="monitor">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="120" y="1160"/><mxPoint x="120" y="1180"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e12" value="否" style="html=1;rounded=0;" edge="1" parent="1" source="checkpoint_gate" target="train_chunk">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="90" y="980"/><mxPoint x="90" y="860"/><mxPoint x="90" y="860"/><mxPoint x="90" y="860"/><mxPoint x="340" y="860"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e13" value="监控结果" style="html=1;rounded=0;" edge="1" parent="1" source="monitor" target="opt_gate">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="230" y="1280"/><mxPoint x="230" y="1300"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e14" value="是" style="html=1;rounded=0;" edge="1" parent="1" source="opt_gate" target="strategy">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="290" y="1420"/><mxPoint x="290" y="1440"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e15" value="否" style="html=1;rounded=0;" edge="1" parent="1" source="opt_gate" target="train_chunk">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="460" y="1370"/><mxPoint x="540" y="1370"/><mxPoint x="540" y="1370"/><mxPoint x="540" y="1370"/><mxPoint x="540" y="910"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e16" value="算子策略" style="html=1;rounded=0;" edge="1" parent="1" source="strategy" target="operator">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="230" y="1530"/><mxPoint x="230" y="1550"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e17" value="PS 策略" style="html=1;rounded=0;" edge="1" parent="1" source="strategy" target="ps">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="370" y="1530"/><mxPoint x="370" y="1550"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e18" value="" style="html=1;rounded=0;" edge="1" parent="1" source="operator" target="effect">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="160" y="1670"/><mxPoint x="160" y="1720"/><mxPoint x="160" y="1720"/><mxPoint x="160" y="1720"/><mxPoint x="300" y="1720"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e19" value="" style="html=1;rounded=0;" edge="1" parent="1" source="ps" target="effect">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="440" y="1640"/><mxPoint x="440" y="1660"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e20" value="每次优化轮次" style="html=1;rounded=0;" edge="1" parent="1" source="effect" target="memory">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="470" y="1760"/><mxPoint x="470" y="1790"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e21" value="下一轮训练" style="html=1;rounded=0;" edge="1" parent="1" source="memory" target="train_chunk">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="570" y="1800"/><mxPoint x="570" y="910"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e22" value="" style="html=1;rounded=0;" edge="1" parent="1" source="reporter" target="end">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="380" y="1160"/><mxPoint x="380" y="1200"/></Array></mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

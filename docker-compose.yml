@@ -1,0 +1,59 @@
+services:
+  serving:
+    build: .
+    image: hytorch-demo:latest
+    labels:
+      hytorch.entrypoint: serving/server.py
+    command: ["bash", "scripts/start_serving.sh"]
+    environment:
+      MODEL_JSON: /app/model.json
+      MODEL_NPZ: /app/weights.npz
+      SERVING_HOST: 0.0.0.0
+      SERVING_PORT: "8000"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./model.json:/app/model.json:ro
+      - ./weights.npz:/app/weights.npz:ro
+
+  grpc-serving:
+    build: .
+    image: hytorch-demo:latest
+    labels:
+      hytorch.entrypoint: serving/grpc_server.py
+    command: ["bash", "scripts/start_grpc_serving.sh"]
+    environment:
+      MODEL_JSON: /app/model.json
+      MODEL_NPZ: /app/weights.npz
+      GRPC_HOST: 0.0.0.0
+      GRPC_PORT: "50051"
+      GRPC_MAX_WORKERS: "4"
+    ports:
+      - "50051:50051"
+    volumes:
+      - ./model.json:/app/model.json:ro
+      - ./weights.npz:/app/weights.npz:ro
+
+  dashboard:
+    build: .
+    image: hytorch-demo:latest
+    labels:
+      hytorch.entrypoint: serving/train_dashboard.py
+    command: ["bash", "scripts/start_dashboard.sh"]
+    environment:
+      RUNS_DIR: /app/runs/phase4_dashboard_demo
+      DASHBOARD_HOST: 0.0.0.0
+      DASHBOARD_PORT: "8010"
+    ports:
+      - "8010:8010"
+    volumes:
+      - ./runs:/app/runs
+
+  train-demo:
+    image: hytorch-demo:latest
+    profiles: ["tools"]
+    command: ["bash", "scripts/generate_demo_run.sh"]
+    environment:
+      RUNS_DIR: /app/runs/phase4_dashboard_demo
+    volumes:
+      - ./runs:/app/runs
