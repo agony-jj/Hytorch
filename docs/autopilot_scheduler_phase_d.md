@@ -38,10 +38,10 @@ python -m autopilot --demo --simulate-full --mock-resource-pressure --memory-fil
 
 ## 在线 Master 与完整 mock 调度联测
 
-不加 `--demo` 时，`--simulate-full` 会调用 SiliconFlow 的 `Pro/zai-org/GLM-5.1` 完成 Master 意图识别，然后把真实 Master 输出交给固定的 A–D mock 调度。测试前在**同一个 PowerShell 会话**设置环境变量；密钥不会在程序里再次输入，也不会打印：
+不加 `--demo` 时，`--simulate-full` 会调用 DeepSeek 的 `deepseek-flash` 完成 Master 意图识别，然后把真实 Master 输出交给固定的 A–D mock 调度。测试前在**同一个 PowerShell 会话**设置环境变量；密钥不会在程序里再次输入，也不会打印：
 
 ```powershell
-$env:SILICONFLOW_API_KEY = '<你的 SiliconFlow API Key>'
+$env:DEEPSEEK_API_KEY = '<你的 DeepSeek API Key>'
 $memFile = Join-Path $env:TEMP ("autopilot-online-" + [guid]::NewGuid().ToString() + ".jsonl")
 python -m autopilot --master-only
 python -m autopilot --simulate-full --mock-resource-pressure --memory-file $memFile
@@ -49,4 +49,4 @@ python -m autopilot --simulate-full --mock-resource-pressure --memory-file $memF
 
 两次运行分别输入同一条明确的训练请求，例如“训练一个使用 MNIST 的图像分类模型，评估准确率和 F1，绘制 loss 曲线；训练时监控显存，显存紧张时优化算子，训练结束输出报告。”若 Master 提示信息不足，可输入 `d` 允许后续模块使用默认设置，或按提示补充。第一条命令应得到 `status=ready` 及相关模块上下文；第二条应得到 `execution_status=training_completed`、`report_status=succeeded`。当 Master 激活算子优化时，模拟资源压力会在第 2 轮触发一次策略评估。
 
-在线范围仅为 Master。Benchmark 的数据集与指标、Builder 配置、训练指标、资源事件、策略效果和 Reporter 内容仍由固定 mock 生成。报告中的 `mock_dataset` 和模拟 loss 不是对 MNIST 的真实执行结果。若 SiliconFlow 调用、模型输出或账户权限异常，本在线联测可能失败；离线自动测试不依赖这些外部条件。
+在线范围仅为 Master。Benchmark 的数据集与指标、Builder 配置、训练指标、资源事件、策略效果和 Reporter 内容仍由固定 mock 生成。报告中的 `mock_dataset` 和模拟 loss 不是对 MNIST 的真实执行结果。若 DeepSeek 调用、模型输出或账户权限异常，本在线联测可能失败；离线自动测试不依赖这些外部条件。

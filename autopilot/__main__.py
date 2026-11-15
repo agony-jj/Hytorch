@@ -11,7 +11,7 @@ from .master import Master, MasterError
 from .memory import JsonlMemory
 from .mocks import ScriptedAgent, TrainingRunner
 from .profiles import ProfileError
-from .siliconflow import ModelTransportError, SiliconFlowModel
+from .deepseek import ModelTransportError, DeepSeekModel
 from .workflow import Scheduler, SchedulerError, make_default_mocks
 
 
@@ -55,12 +55,12 @@ def main() -> int:
         model = _DemoModel()
         policy = "allowed"
     else:
-        key = (os.environ.get("SILICONFLOW_API_KEY") or os.environ.get("API_KEY") or "").strip()
+        key = (os.environ.get("DEEPSEEK_API_KEY") or "").strip()
         if not key:
-            print("接入失败：请先在当前 PowerShell 会话设置 $env:SILICONFLOW_API_KEY 或 $env:API_KEY。")
+            print("接入失败：请先在当前 PowerShell 会话设置 $env:DEEPSEEK_API_KEY。")
             return 2
         try:
-            model = SiliconFlowModel(key)
+            model = DeepSeekModel(key)
         except ValueError as exc:
             print(f"接入失败：{exc}")
             return 2

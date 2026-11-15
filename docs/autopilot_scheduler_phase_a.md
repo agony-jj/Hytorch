@@ -43,4 +43,4 @@ python -m unittest discover -s tests -p test_autopilot.py -v
 python -m autopilot --demo --prepare-only
 ```
 
-第二条命令使用固定离线意图和 mock executor，输出完整激活图及准备阶段 trace。真实模型的运行仍通过当前 PowerShell 会话的 `$env:SILICONFLOW_API_KEY` 配置。
+第二条命令使用固定离线意图和 mock executor，输出完整激活图及准备阶段 trace。真实模型的运行仍通过当前 PowerShell 会话的 `$env:DEEPSEEK_API_KEY` 配置。

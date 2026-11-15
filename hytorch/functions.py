@@ -52,7 +52,10 @@ class Tanh(Function):
 
     def backward(self, gy):
         y = self.outputs[0]()       # weakref()
-        gx = gy*(1 - y*y)
+        # Internal constants follow the tensor dtype; explicit FP64 stays FP64.
+        xp = cuda.get_array_module(y.data)
+        one = xp.array(1, dtype=y.dtype)
+        gx = gy*(one - y*y)
         return gx
 
 
@@ -261,14 +264,21 @@ mean = average
 
 
 class MatMul(Function):
+    def __init__(self, native=True):
+        self.native = native
+
     def forward(self, x, w):
+        from hytorch.backends.cuda.runtime import selected, gemm, current_config
+        mode = selected("matmul", x) if self.native else None
+        if mode is not None:
+            return gemm(x, w, variant=mode, tile=current_config()["tile"])
         y = x.dot(w)   # 矩阵的乘法运算，其中包括：向量内积、多维矩阵乘法、矩阵与向量的乘法。
         return y
 
     def backward(self, gy):
         x, w = self.inputs
-        gx = matmul(gy, w.T)
-        gw = matmul(x.T, gy)    # 可以从矩阵的形状来确定
+        gx = MatMul(native=False)(gy, w.T)
+        gw = MatMul(native=False)(x.T, gy)    # Preserve existing backward backend.
         return gx, gw
 
 
@@ -318,7 +328,10 @@ def linear_simple(x, W, b=None):
 
 class Linear(Function):
     def forward(self, x, W, b):
-        y = x.dot(W)
+        from hytorch.backends.cuda.runtime import selected, gemm, current_config
+        mode = selected("matmul", x)
+        y = (x.dot(W) if mode is None else
+             gemm(x, W, variant=mode, tile=current_config()["tile"]))
         if b is not None:
             y += b
         return y
@@ -326,8 +339,8 @@ class Linear(Function):
     def backward(self, gy):
         x, W, b = self.inputs
         gb = None if b.data is None else sum_to(gy, b.shape)
-        gx = matmul(gy, W.T)
-        gW = matmul(x.T, gy)
+        gx = MatMul(native=False)(gy, W.T)
+        gW = MatMul(native=False)(x.T, gy)
         return gx, gW, gb
 
 
@@ -369,6 +382,12 @@ class ReLU(Function):
 
     def backward(self, gy):
         x, = self.inputs
+        from hytorch.backends.cuda import runtime as rt
+        if not hytorch.Config.enable_backprop and rt.selected("relu_backward", x.data) == "fused":
+            if (cuda.get_array_module(x.data) is not np and x.dtype == np.float32
+                    and gy.dtype == np.float32 and x.size):
+                return hytorch.Variable(rt.relu_backward(x.data, gy.data))
+            rt._counts["relu_backward_fallback_cpu_or_dtype"] += 1
         mask = x.data > 0
         gx = gy * mask
         return gx
@@ -465,7 +484,10 @@ class MeanSquareError(Function):
     def backward(self, gy):
         x0, x1 = self.inputs
         diff = x0 - x1
-        gx0 = gy * diff*(2./len(diff))
+        # Avoid a Python float becoming a strong FP64 zero-dimensional array.
+        xp = cuda.get_array_module(diff.data)
+        scale = xp.array(2. / len(diff), dtype=xp.result_type(diff.dtype, gy.dtype))
+        gx0 = gy * diff * scale
         gx1 = -gx0
         return gx0, gx1
 
@@ -567,6 +589,11 @@ def dropout(x, dropout_ratio=0.5):
     x = as_variable(x)
 
     if hytorch.Config.train:
+        from hytorch.backends.cuda import full_native as native
+        if native.active():
+            if dropout_ratio == 0:
+                return x
+            native.fallback("Dropout", "only dropout_ratio=0 is declared native")
         xp = cuda.get_array_module(x)
         mask = xp.random.rand(*x.shape) > dropout_ratio
         scale = xp.array(1.0 - dropout_ratio).astype(x.dtype)

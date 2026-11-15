@@ -105,7 +105,7 @@ class Linear(Layer):
 
     def _init_W(self, xp=np):
         I, O = self.in_size, self.out_size
-        W_data = xp.random.randn(I, O).astype(self.dtype)*np.sqrt(1/I)   # 标准正态分布
+        W_data = xp.random.randn(I, O).astype(self.dtype)*np.dtype(self.dtype).type(np.sqrt(1/I))
         # “把权重初始化为均值为 0、方差为 1/I 的高斯随机数，保证前向传播时方差恒为 1，避免梯度爆炸/消失。”
         self.W.data = W_data
 
@@ -167,7 +167,7 @@ class Conv2d(Layer):
     def _init_W(self, xp=np):
         C, OC = self.in_channels, self.out_channels
         KH, KW = pair(self.kernel_size)
-        scale = np.sqrt(1 / (C * KH * KW))
+        scale = np.dtype(self.dtype).type(np.sqrt(1 / (C * KH * KW)))
         W_data = xp.random.randn(OC, C, KH, KW).astype(self.dtype) * scale
         self.W.data = W_data
 
@@ -252,6 +252,9 @@ def dropout(x, p=0.5, seed=None):
     x = as_variable(x)
     if not hytorch.Config.train or p <= 0:
         return x
+    from hytorch.backends.cuda import full_native as native
+    if native.active():
+        native.fallback("Dropout", "only p=0 is declared native")
     if p >= 1.0:
         # 全丢弃避免除零；与 PyTorch 行为对齐，直接返回 0
         return x * 0

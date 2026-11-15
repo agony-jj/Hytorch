@@ -1,0 +1,8 @@
+# Core import, CPU training and host tests. No CUDA or PyTorch required.
+numpy==2.2.6
+Pillow>=9
+matplotlib>=3.6
+psutil>=5.9
+pytest>=7
+# Optional features may additionally require scipy, onnx, sklearn/seaborn,
+# torch/torchvision, or distributed-runtime dependencies; see their modules.

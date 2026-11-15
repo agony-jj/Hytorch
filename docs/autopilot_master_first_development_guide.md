@@ -7,7 +7,7 @@
 本次交付包括：
 
 1. 可执行的 Master 输出 Schema：[`autopilot_master_v1.schema.json`](autopilot_master_v1.schema.json)。
-2. 意图理解入口、SiliconFlow 模型适配、输出校验及信息不足时的交互状态处理。
+2. 意图理解入口、DeepSeek 模型适配、输出校验及信息不足时的交互状态处理。
 3. 覆盖正常输入、模糊输入、默认设置确认和异常响应的测试样例。
 
 本次不实现任务调度图、训练代码构建、子模块配置选择及实际训练。后续调度器采用预定义的**完整流程图**，只在 Master 返回 `ready` 后，依据 `modules` 中的激活状态启用或跳过节点。Master 不生成图，也不决定图上的依赖关系。
@@ -197,13 +197,13 @@ JSON Schema 之外，还需检查：
 
 ## 6. 模型接入与密钥处理
 
-- 平台：SiliconFlow；模型 ID 固定为 `Pro/zai-org/GLM-5.1`。
-- 使用 OpenAI 兼容的 Chat Completions 接口，`base_url` 为 `https://api.siliconflow.cn/v1`；请求启用 JSON 模式 `response_format={"type":"json_object"}`，仍须由程序校验完整 JSON 和本地 Schema。
-- API Key 在启动前通过当前 PowerShell 会话的 `$env:SILICONFLOW_API_KEY` 提供，也接受 `$env:API_KEY`；程序运行时从环境变量读取，不再次询问，不设命令行明文参数，也不在屏幕打印密钥。没有 Key 时给出可理解的提示并停止在线调用。
+- 平台：DeepSeek 官方；模型 ID 固定为 `deepseek-flash`，通过 `thinking={"type":"disabled"}` 使用非思考模式。
+- 使用 OpenAI 兼容的 Chat Completions 接口，`base_url` 为 `https://api.deepseek.com`；请求启用 JSON 模式 `response_format={"type":"json_object"}`，仍须由程序校验完整 JSON 和本地 Schema。
+- API Key 在启动前仅通过当前 PowerShell 会话的 `$env:DEEPSEEK_API_KEY` 提供；程序运行时从环境变量读取，不再次询问，不设命令行明文参数，也不在屏幕打印密钥。没有 Key 时给出可理解的提示并停止在线调用。
 - 单元测试使用模拟模型响应，不需要真实 Key；在线冒烟测试由开发者在启动前设置当前会话的环境变量后执行。
 - 请求中只放意图识别所需的文本与 Schema 约束。输出、调试记录和异常信息不得包含 API Key。
 
-模型 ID、接口和 JSON 模式参考 SiliconFlow 的[模型中心](https://siliconflow.cn/models)、[Chat Completions 文档](https://docs.siliconflow.cn/docs/api/chat-completions-post)与[JSON 模式文档](https://docs.siliconflow.cn/docs/userguide/guides/json-mode)。平台能力和模型可用性可能变化，在线测试时以平台实际响应为准。
+模型 ID、接口和 JSON 模式参考 DeepSeek 的[模型中心](https://api-docs.deepseek.com/quick_start/pricing)、[Chat Completions 文档](https://api-docs.deepseek.com/api/create-chat-completion)与[JSON 模式文档](https://api-docs.deepseek.com/guides/json_mode)。平台能力和模型可用性可能变化，在线测试时以平台实际响应为准。
 
 ## 7. 测试设计
 

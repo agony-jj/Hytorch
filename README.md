@@ -25,13 +25,14 @@ python -m unittest discover -s tests -p 'test_autopilot*.py'
 python -m autopilot --demo --master-only
 ```
 
-在线意图理解使用 SiliconFlow 的 `Pro/zai-org/GLM-5.1`。在启动前，在自己的 PowerShell 会话中设置 `SILICONFLOW_API_KEY` 环境变量，然后执行：
+在线意图理解使用 DeepSeek 的 `deepseek-flash`。在启动前，在自己的 PowerShell 会话中设置 `DEEPSEEK_API_KEY` 环境变量，然后执行：
 
 ```powershell
+$env:DEEPSEEK_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'DeepSeek API Key' -AsSecureString)).Password
 python -m autopilot --master-only
 ```
 
-Key 不写入代码、文档或提交记录。离线完整 mock 流程：
+密钥在启动前隐藏输入，仅保存在当前 PowerShell 进程的环境变量中，不写入代码或配置文件。离线完整 mock 流程：
 
 ```powershell
 New-Item -ItemType Directory -Force autopilot_runs | Out-Null
@@ -50,3 +51,7 @@ python -m autopilot --demo --simulate-full --mock-resource-pressure --memory-fil
 - [GitHub 提交范围与协作说明](docs/github_repository_guide.md)
 
 后续从共同基线分别开发 Benchmark 和 Training Builder；合并前先约定并验证两者的输入输出接口。
+
+## 文档与迁移记录
+
+参见 [文档导航](docs/README.md)；本次迁移的已知问题和验收边界见 [迁移问题记录](docs/migration/hytorch_migration_issues.md)。

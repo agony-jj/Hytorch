@@ -14,6 +14,10 @@ dist/
 .hytorch_build/
 .matplotlib_cache/
 *.o
+*.obj
+*.lib
+*.exp
+.test_temp/
 *.so
 *.dll
 *.dylib

@@ -1,6 +1,7 @@
 import ctypes
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -26,10 +27,29 @@ def _candidate_build_roots():
     return roots
 
 
+def _compatible_library(path):
+    """Reject Windows DLLs built for a different Python architecture."""
+    if os.name != "nt":
+        return True
+    try:
+        with Path(path).open("rb") as stream:
+            if stream.read(2) != b"MZ":
+                return False
+            stream.seek(60)
+            offset = struct.unpack("<I", stream.read(4))[0]
+            stream.seek(offset)
+            if stream.read(4) != b"PE\0\0":
+                return False
+            machine = struct.unpack("<H", stream.read(2))[0]
+        return machine == (0x8664 if struct.calcsize("P") == 8 else 0x14c)
+    except (OSError, struct.error):
+        return False
+
+
 def _try_compile_with_cl(src, out_lib):
     cmd = ["cl", "/nologo", "/O2", "/LD", str(src), "/Fe:" + str(out_lib)]
     try:
-        return subprocess.run(cmd, check=False, capture_output=True, text=True)
+        return subprocess.run(cmd, check=False, capture_output=True, text=True, errors="replace")
     except FileNotFoundError:
         return SimpleNamespace(returncode=127, stdout="", stderr="cl not found")
 
@@ -55,10 +75,13 @@ def _try_compile_with_gcc(src, out_lib):
     for gcc_bin in candidates:
         cmd = [gcc_bin, "-O3", "-shared", "-o", str(out_lib), str(src)]
         try:
-            result = subprocess.run(cmd, check=False, capture_output=True, text=True)
+            result = subprocess.run(cmd, check=False, capture_output=True, text=True, errors="replace")
             last_result = result
-            if result.returncode == 0:
+            if result.returncode == 0 and _compatible_library(out_lib):
                 return result
+            if result.returncode == 0:
+                last_result = SimpleNamespace(returncode=1, stdout=result.stdout,
+                    stderr="Compiler produced a DLL incompatible with Python: {}".format(gcc_bin))
         except FileNotFoundError:
             last_result = SimpleNamespace(returncode=127, stdout="", stderr="gcc not found: {}".format(gcc_bin))
 
@@ -84,13 +107,13 @@ def _load_c_kernel():
             continue
 
         candidate_lib = root / _C_LIB_NAME
-        if candidate_lib.exists():
+        if candidate_lib.exists() and _compatible_library(candidate_lib):
             c_lib = candidate_lib
             break
 
         tmp_lib = root / ("tmp_" + _C_LIB_NAME)
         result = _try_compile_with_cl(_C_SRC, tmp_lib)
-        if result.returncode != 0:
+        if result.returncode != 0 or not _compatible_library(tmp_lib):
             result = _try_compile_with_gcc(_C_SRC, tmp_lib)
         compile_result = result
         if result.returncode != 0:

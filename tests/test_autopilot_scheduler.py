@@ -290,9 +290,9 @@ class FullWorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "online-history.jsonl"
             argv = ["autopilot", "--simulate-full", "--mock-resource-pressure", "--memory-file", str(path)]
-            with patch.dict(os.environ, {"SILICONFLOW_API_KEY": "secret-for-test"}), \
+            with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "secret-for-test"}), \
                  patch.object(sys, "argv", argv), \
-                 patch("autopilot.__main__.SiliconFlowModel", return_value=FakeModel(modules)) as model_class, \
+                 patch("autopilot.__main__.DeepSeekModel", return_value=FakeModel(modules)) as model_class, \
                  patch("builtins.input", return_value=raw), \
                  patch("builtins.print") as printed:
                 self.assertEqual(main(), 0)
@@ -313,9 +313,9 @@ class FullWorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "ps-history.jsonl"
             argv = ["autopilot", "--simulate-full", "--mock-resource-pressure", "--memory-file", str(path)]
-            with patch.dict(os.environ, {"SILICONFLOW_API_KEY": "secret-for-test"}), \
+            with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "secret-for-test"}), \
                  patch.object(sys, "argv", argv), \
-                 patch("autopilot.__main__.SiliconFlowModel", return_value=FakeModel(modules)), \
+                 patch("autopilot.__main__.DeepSeekModel", return_value=FakeModel(modules)), \
                  patch("builtins.input", return_value="训练图像分类模型，" + phrase), \
                  patch("builtins.print"):
                 self.assertEqual(main(), 0)

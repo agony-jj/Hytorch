@@ -1,6 +1,8 @@
 import numpy as np
 import weakref
 import contextlib
+import heapq
+from hytorch.backends.cuda import full_native as _native
 import hytorch
 # import hytorch.cuda 会和cuda重复导入
 
@@ -9,6 +11,8 @@ import hytorch
 # Config
 # =============================================================================
 class Config:
+    backward_schedule = "list"  # Opt-in heap preserves generation/LIFO order.
+    compact_function = False  # Opt-in single-output packaging; graph semantics unchanged.
     enable_backprop = True     # 有的时候不需要反向传播，只需要正向传递，这时候修改配置configuration
     train = True               # 在使用dropout的情况下，需要区分训练阶段和测试阶段
 
@@ -42,7 +46,10 @@ except ImportError:
 
 
 class Variable:
-    def __init__(self, data, name=None):
+    """requires_grad=False stops receipt/traversal; outputs still default to True."""
+    def __init__(self, data, name=None, *, requires_grad=True):
+        if type(requires_grad) is not bool:
+            raise TypeError("requires_grad must be bool")
         if data is not None:
             if not isinstance(data, array_types):      # 加入GPU，将ndarray改为array_types
                 raise TypeError('{} is not supported'.format(type(data)))
@@ -50,6 +57,7 @@ class Variable:
         self.data = data  # data的类型是ndarray/cparray，属性有shape,nidm,size,dtype,itemsize等
         self.name = name  # 命名变量
         self.grad = None
+        self.requires_grad = requires_grad
         self.creator = None
         self.generation = 0
 
@@ -123,31 +131,51 @@ class Variable:
             x.grad = f.backward(self.grad)
             x.backward()
 
-    def backward(self, retain_grad=False, create_graph=False):  # 不保留不必要的grad, 默认不要反向传播的计算图
+    def backward(self, retain_grad=False, create_graph=False):
+        with _native.backward_context(create_graph):
+            return self._backward(retain_grad, create_graph)
+
+    def _backward(self, retain_grad=False, create_graph=False):
+        if not self.requires_grad:
+            raise RuntimeError("backward requires requires_grad=True on its output")
+        if Config.backward_schedule not in ("list", "heap"):
+            raise ValueError("backward_schedule must be list/heap")
         if self.grad is None:
             xp = hytorch.cuda.get_array_module(self.data)
-            self.grad = Variable(xp.ones_like(self.data))    # 计算高阶导数，Variable类只修改一处，将grad也变为Variable，可以构建计算图
+            seed = (_native.fill(self.shape, 1) if _native.eligible("gradient_seed", self.data)
+                    else xp.ones_like(self.data))
+            self.grad = Variable(seed)
         funcs = []
         seen_set = set()
+        use_heap = Config.backward_schedule == "heap"
+        serial = 0
 
         def add_func(f):
-            if f not in seen_set:
-                funcs.append(f)
+            nonlocal serial
+            if f is not None and f not in seen_set:
                 seen_set.add(f)
-                funcs.sort(key=lambda x: x.generation)
+                if use_heap:
+                    serial += 1
+                    heapq.heappush(funcs, (-f.generation, -serial, f))
+                else:
+                    funcs.append(f)
+                    funcs.sort(key=lambda x: x.generation)
 
         add_func(self.creator)
-
         while funcs:
-            f = funcs.pop()
+            f = heapq.heappop(funcs)[2] if use_heap else funcs.pop()
             gys = [output().grad for output in f.outputs]     # output是weak连接，要用（）
             # create_backprop为True时，反向传播时Function里面才设置辈分和连接，结束后恢复False
             with using_config('enable_backprop', create_graph):
-                gxs = f.backward(*gys)
+                gxs = _native.backward(f, gys)
+                if gxs is NotImplemented:
+                    gxs = f.backward(*gys)
                 if not isinstance(gxs, tuple):
                     gxs = (gxs,)
 
                 for x, gx in zip(f.inputs, gxs):
+                    if gx is None or not x.requires_grad:
+                        continue
                     if x.grad is None:
                         x.grad = gx
                     else:
@@ -184,7 +212,19 @@ class Function:
         inputs = [as_variable(x) for x in inputs]  # Variable和ndarray一起使用
 
         xs = [x.data for x in inputs]
-        ys = self.forward(*xs)
+        ys = _native.dispatch(self, xs)
+        if ys is NotImplemented:
+            ys = self.forward(*xs)
+        if Config.compact_function and not isinstance(ys, tuple):
+            # Keep the Variable, input ownership and weak output edge. Only
+            # eliminate temporary containers and scalar detection for ndarrays.
+            output = Variable(ys if isinstance(ys, array_types) else as_array(ys))
+            if Config.enable_backprop:
+                self.generation = max([x.generation for x in inputs])
+                output.set_creator(self)
+            self.inputs = inputs
+            self.outputs = [weakref.ref(output)]
+            return output
         if not isinstance(ys, tuple):
             ys = (ys,)
         outputs = [Variable(as_array(y)) for y in ys]

@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 
 from autopilot.master import Master, MasterError, validate_master_output
 from autopilot.profiles import PROFILE_PATH, ProfileError, load_agent_profiles
-from autopilot.siliconflow import ModelTransportError, SiliconFlowModel
+from autopilot.deepseek import ModelTransportError, DeepSeekModel
 from autopilot.workflow import Scheduler, SchedulerError, build_graph, make_default_mocks
 
 
@@ -321,7 +321,7 @@ class PreparationPhaseTests(unittest.TestCase):
             build_graph(ready)
 
 
-class SiliconFlowTests(unittest.TestCase):
+class DeepSeekTests(unittest.TestCase):
     def test_request_uses_selected_model_and_json_mode(self):
         class Response(BytesIO):
             def __enter__(self):
@@ -331,20 +331,23 @@ class SiliconFlowTests(unittest.TestCase):
                 self.close()
 
         response = Response(json.dumps({"choices": [{"message": {"content": "{}"}}]}).encode())
-        with patch("autopilot.siliconflow.urlopen", return_value=response) as call:
-            content = SiliconFlowModel("secret-for-test").complete([{"role": "user", "content": "test"}])
+        with patch("autopilot.deepseek.urlopen", return_value=response) as call:
+            content = DeepSeekModel("secret-for-test").complete([{"role": "user", "content": "test"}])
         self.assertEqual(content, "{}")
         request = call.call_args.args[0]
         payload = json.loads(request.data)
-        self.assertEqual(payload["model"], "Pro/zai-org/GLM-5.1")
+        self.assertEqual(payload["model"], "deepseek-flash")
         self.assertEqual(payload["response_format"], {"type": "json_object"})
         self.assertEqual(payload["max_tokens"], 8192)
+        self.assertEqual(request.full_url, "https://api.deepseek.com/chat/completions")
+        self.assertEqual(payload["thinking"], {"type": "disabled"})
         self.assertEqual(request.get_header("Authorization"), "Bearer secret-for-test")
 
     def test_http_failure_does_not_expose_key(self):
-        with patch("autopilot.siliconflow.urlopen", side_effect=HTTPError("url", 401, "bad key", None, None)):
+        with patch("autopilot.deepseek.urlopen", side_effect=HTTPError("url", 401, "bad key", None,
+                BytesIO(json.dumps({"error": {"message": "Invalid key secret-for-test"}}).encode()))):
             with self.assertRaises(ModelTransportError) as raised:
-                SiliconFlowModel("secret-for-test").complete([])
+                DeepSeekModel("secret-for-test").complete([])
         self.assertNotIn("secret-for-test", str(raised.exception))
 
     def test_truncated_response_has_specific_error(self):
@@ -356,29 +359,29 @@ class SiliconFlowTests(unittest.TestCase):
                 self.close()
 
         response = Response(json.dumps({"choices": [{"finish_reason": "length", "message": {"content": "{"}}]}).encode())
-        with patch("autopilot.siliconflow.urlopen", return_value=response):
+        with patch("autopilot.deepseek.urlopen", return_value=response):
             with self.assertRaisesRegex(ModelTransportError, "token 上限"):
-                SiliconFlowModel("secret-for-test").complete([])
+                DeepSeekModel("secret-for-test").complete([])
 
 
 class CliTests(unittest.TestCase):
     def test_missing_environment_key_does_not_prompt(self):
         from autopilot.__main__ import main
 
-        with patch.dict(os.environ, {"SILICONFLOW_API_KEY": "", "API_KEY": ""}), \
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "", "API_KEY": ""}), \
              patch.object(sys, "argv", ["autopilot", "--master-only"]), \
              patch("builtins.input", side_effect=AssertionError("unexpected prompt")), \
              patch("builtins.print") as printed:
             self.assertEqual(main(), 2)
-        self.assertIn("SILICONFLOW_API_KEY", printed.call_args.args[0])
+        self.assertIn("DEEPSEEK_API_KEY", printed.call_args.args[0])
 
     def test_environment_key_is_used_without_key_prompt_or_echo(self):
         from autopilot.__main__ import main
 
         ready = Master(FakeModel(semantics())).analyze("训练图像分类模型", default_policy="allowed")
-        with patch.dict(os.environ, {"SILICONFLOW_API_KEY": "secret-for-test"}), \
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "secret-for-test"}), \
              patch.object(sys, "argv", ["autopilot", "--master-only"]), \
-             patch("autopilot.__main__.SiliconFlowModel") as model_class, \
+             patch("autopilot.__main__.DeepSeekModel") as model_class, \
              patch("autopilot.__main__.Master") as master_class, \
              patch("builtins.input", return_value="训练图像分类模型") as prompted, \
              patch("builtins.print") as printed:
@@ -388,19 +391,20 @@ class CliTests(unittest.TestCase):
         prompted.assert_called_once_with("请描述任务：")
         self.assertNotIn("secret-for-test", " ".join(str(call.args) for call in printed.call_args_list))
 
-    def test_api_key_alias_is_accepted(self):
+    def test_other_provider_keys_are_not_used(self):
         from autopilot.__main__ import main
 
-        ready = Master(FakeModel(semantics())).analyze("训练图像分类模型", default_policy="allowed")
-        with patch.dict(os.environ, {"SILICONFLOW_API_KEY": "", "API_KEY": "alias-secret"}), \
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "", "API_KEY": "old-secret",
+                                    "SILICONFLOW_API_KEY": "old-provider-secret"}), \
              patch.object(sys, "argv", ["autopilot", "--master-only"]), \
-             patch("autopilot.__main__.SiliconFlowModel") as model_class, \
-             patch("autopilot.__main__.Master") as master_class, \
-             patch("builtins.input", return_value="训练图像分类模型"), \
-             patch("builtins.print"):
-            master_class.return_value.analyze.return_value = ready
-            self.assertEqual(main(), 0)
-        model_class.assert_called_once_with("alias-secret")
+             patch("autopilot.__main__.DeepSeekModel") as model_class, \
+             patch("builtins.input", side_effect=AssertionError("unexpected prompt")), \
+             patch("builtins.print") as printed:
+            self.assertEqual(main(), 2)
+        model_class.assert_not_called()
+        self.assertNotIn("old-secret", str(printed.call_args_list))
+        self.assertNotIn("old-provider-secret", str(printed.call_args_list))
+
 
 
 if __name__ == "__main__":

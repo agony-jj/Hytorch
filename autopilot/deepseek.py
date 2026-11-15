@@ -1,4 +1,4 @@
-"""Minimal SiliconFlow Chat Completions adapter using the standard library."""
+"""Minimal DeepSeek Chat Completions adapter using the standard library."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ class ModelTransportError(Exception):
     """Network or provider failure, distinct from ambiguous user intent."""
 
 
-class SiliconFlowModel:
-    URL = "https://api.siliconflow.cn/v1/chat/completions"
-    MODEL = "Pro/zai-org/GLM-5.1"
+class DeepSeekModel:
+    URL = "https://api.deepseek.com/chat/completions"
+    MODEL = "deepseek-flash"
 
     def __init__(self, api_key: str, timeout: float = 120.0):
         if not api_key or not api_key.strip():
@@ -27,6 +27,7 @@ class SiliconFlowModel:
             "messages": messages,
             "response_format": {"type": "json_object"},
             "stream": False,
+            "thinking": {"type": "disabled"},
             "max_tokens": 8192,
         }, ensure_ascii=False).encode("utf-8")
         request = Request(
@@ -50,18 +51,20 @@ class SiliconFlowModel:
                 pass
             detail = detail.replace(self._api_key, "[REDACTED]")[:240]
             suffix = f"：{detail}" if detail else ""
-            raise ModelTransportError(f"SiliconFlow 请求失败，HTTP {exc.code}{suffix}") from None
+            raise ModelTransportError(f"DeepSeek 请求失败，HTTP {exc.code}{suffix}") from None
         except (URLError, TimeoutError, OSError) as exc:
-            raise ModelTransportError(f"SiliconFlow 连接失败：{type(exc).__name__}") from None
+            raise ModelTransportError(f"DeepSeek 连接失败：{type(exc).__name__}") from None
         except (ValueError, UnicodeError):
-            raise ModelTransportError("SiliconFlow 返回了无法解析的响应") from None
+            raise ModelTransportError("DeepSeek 返回了无法解析的响应") from None
         try:
             choice = body["choices"][0]
+            if not isinstance(choice, dict):
+                raise ValueError
             if choice.get("finish_reason") == "length":
-                raise ModelTransportError("SiliconFlow 输出达到 token 上限，JSON 可能被截断")
+                raise ModelTransportError("DeepSeek 输出达到 token 上限，JSON 可能被截断")
             content = choice["message"]["content"]
             if not isinstance(content, str) or not content.strip():
                 raise ValueError
             return content
         except (KeyError, IndexError, TypeError, ValueError):
-            raise ModelTransportError("SiliconFlow 响应缺少有效文本内容") from None
+            raise ModelTransportError("DeepSeek 响应缺少有效文本内容") from None

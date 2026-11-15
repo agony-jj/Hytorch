@@ -16,11 +16,17 @@ class Optimizer:
         return self
 
     def update(self):
+        from hytorch.backends.cuda import full_native as native
+        if native.active() and not isinstance(self, SGD):
+            native.fallback(type(self).__name__, "only SGD is declared native")
         params = [p for p in self.target.params() if p.grad is not None]
         # 将None之外的参数汇总到列表
         # 预处理（可选）
         for f in self.hooks:
             f(params)
+
+        # FreezeParam hooks can clear gradients after the first filter.
+        params = [p for p in params if p.grad is not None]
 
         # 更新参数
         for param in params:
@@ -81,11 +87,46 @@ class FreezeParam:
 # =============================================================================
 # 随机梯度下降法
 class SGD(Optimizer):
-    def __init__(self, lr=0.01):
+    def __init__(self, lr=0.01, backend="legacy"):
         super().__init__()
         self.lr = lr
+        if backend not in ("legacy", "native"):
+            raise ValueError("SGD backend must be legacy/native")
+        self.backend = backend
+
+    def update(self):
+        from hytorch.backends.cuda import full_native as native
+        if native.active():
+            if type(self) is not SGD or any(not isinstance(h, FreezeParam) for h in self.hooks):
+                native.fallback("SGD", "custom subclass or hook is not audited native")
+                token = native._state.set(None)
+                try:
+                    return super().update()
+                finally:
+                    native._state.reset(token)
+            return super().update()
+        if type(self) is not SGD or self.backend != "native":
+            return super().update()
+        params = [p for p in self.target.params() if p.grad is not None]
+        for hook in self.hooks:
+            hook(params)
+        params = [p for p in params if p.grad is not None]
+        from hytorch.backends.cuda.runtime import sgd_multi
+        # Avoid importing/initializing a GPU for CPU-only models.
+        if params and cuda.get_array_module(params[0].data).__name__ == "cupy":
+            if sgd_multi(params, self.lr):
+                return
+        for param in params:
+            self.update_one(param)
 
     def update_one(self, param):  # 更新权重和偏移
+        from hytorch.backends.cuda import full_native as native
+        if native.eligible("SGD", param.data, param.grad.data):
+            try:
+                native.sgd(param.data, param.grad.data, self.lr)
+                return
+            except native.NativeUnsupported as exc:
+                native.fallback("SGD", str(exc))
         param.data -= self.lr * param.grad.data
 
 

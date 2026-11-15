@@ -8,7 +8,7 @@
 
 - `autopilot/master.py` 定义模型的内部语义提取协议、Master 输出生成规则和无额外依赖的输出校验。
 - `autopilot/profiles/agents.v1.json` 是版本化子 Agent 能力库；`autopilot/profiles.py` 在模型调用前校验并加载它。Master 把能力、要提取的上下文和职责边界提供给 LLM，基础启用规则从 profile 的 `base_intents` 读取。
-- `autopilot/siliconflow.py` 调用 SiliconFlow Chat Completions，模型固定为 `Pro/zai-org/GLM-5.1`，启用 JSON 模式；如响应因长度截断，会报告明确错误。
+- `autopilot/deepseek.py` 调用 DeepSeek Chat Completions，模型固定为 `deepseek-flash`，启用 JSON 模式；如响应因长度截断，会报告明确错误。
 - 模型只提取总体意图、用户明确提及或否定的模块、条件词、上下文摘要、原文依据及信息不足之处。程序按固定规则生成最终的七模块输出。
 - 模型若给普通启用模块附带 `trigger`，程序会清除该无关字段；只有 `conditional` 模块需要合法事件。格式错误重试时会向模型说明具体校验失败原因。
 - 对训练意图，基础路由包含 Benchmark、训练构建和 Reporter；用户明确否定的可选模块关闭。条件优化需要 GPU Monitor 提供事件。
@@ -42,7 +42,7 @@ python -m autopilot --demo --simulate-full --mock-resource-pressure --memory-fil
 python -m autopilot --master-only
 ```
 
-`--demo` 使用固定离线语义样例，无需网络或 API Key。在线模式优先从当前进程的 `SILICONFLOW_API_KEY` 环境变量读取密钥，也接受 `API_KEY`；请在启动程序前于**同一个 PowerShell 会话**设置其中一个变量。程序不询问密钥，也不打印其值。`--master-only` 只显示 Master 结果；不加阶段选项时运行保留的一次性原型，`--simulate-full` 执行新的完整 mock 工作流。不加 `--demo` 的 `--simulate-full` 仅让 Master 在线，后续仍使用固定 mock；具体步骤见[在线联测说明](autopilot_scheduler_phase_d.md#在线-master-与完整-mock-调度联测)。
+`--demo` 使用固定离线语义样例，无需网络或 API Key。在线模式仅从当前进程的 `DEEPSEEK_API_KEY` 环境变量读取密钥；请在启动程序前于**同一个 PowerShell 会话**设置该变量。程序不询问密钥，也不打印其值。旧的 `SILICONFLOW_API_KEY` 和通用 `API_KEY` 不再读取，避免误用其他平台的密钥。`--master-only` 只显示 Master 结果；不加阶段选项时运行保留的一次性原型，`--simulate-full` 执行新的完整 mock 工作流。不加 `--demo` 的 `--simulate-full` 仅让 Master 在线，后续仍使用固定 mock；具体步骤见[在线联测说明](autopilot_scheduler_phase_d.md#在线-master-与完整-mock-调度联测)。
 
 ## 后续替换点
 
