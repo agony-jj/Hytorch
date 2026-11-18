@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "../common/agent_result.schema.json",
+  "description": "供 Runner 消费的采样窗口",
+  "if": {
+    "properties": {
+      "status": {
+        "const": "succeeded"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "payload": {
+        "type": "object",
+        "description": "供 Runner 消费的采样窗口",
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "运行标识"
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "窗口结束时已完成轮数"
+          },
+          "devices": {
+            "type": "array",
+            "description": "按可见 GPU 编号统计；缺测字段省略",
+            "items": {
+              "type": "object",
+              "description": "设备窗口统计",
+              "properties": {
+                "gpu_id": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "可见设备编号"
+                },
+                "utilization_pct": {
+                  "type": "number",
+                  "description": "窗口平均利用率，百分比",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "memory_used_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "窗口峰值已用显存，字节"
+                }
+              },
+              "required": [
+                "gpu_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "events": {
+            "type": "array",
+            "description": "规则检测到的事件",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "description": "事件标识"
+            }
+          }
+        },
+        "required": [
+          "run_id",
+          "epoch",
+          "devices",
+          "events"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

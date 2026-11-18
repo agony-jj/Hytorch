@@ -82,7 +82,8 @@ def mock_reporter(context: TaskContext) -> AgentResult:
     }
     training = {
         "config": builder.get("training_config") if builder else None,
-        "train_plan": builder.get("train_plan") if builder else None,
+        "train_plan": upstream.get("training_build", {}).get("train_plan"),
+        "distributed_config": upstream.get("training_build", {}).get("train_plan", {}).get("distributed_config"),
         "session_id": session.get("session_id") if session else None,
         "transfer": upstream.get("transfer_learning"),
         "final_metrics": final.get("metrics") if final else None,
@@ -98,7 +99,7 @@ def mock_reporter(context: TaskContext) -> AgentResult:
     optimization_trace = [
         {"node_id": item["node_id"], "status": item["status"], "epoch": item.get("epoch"),
          "reason": item.get("reason"), "strategy_id": item.get("strategy_id")}
-        for item in trace if item.get("node_id") in {"operator_optimization", "ps_training", "strategy_selection"}
+        for item in trace if item.get("node_id") in {"operator_optimization", "strategy_selection"}
     ]
     report = {
         "schema_version": "1.0", "run_id": context["run_id"],

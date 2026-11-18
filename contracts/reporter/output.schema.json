@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "../common/agent_result.schema.json",
+  "description": "交付给用户的实验报告",
+  "if": {
+    "properties": {
+      "status": {
+        "const": "succeeded"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "payload": {
+        "type": "object",
+        "description": "交付给用户的实验报告",
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "来源运行标识"
+          },
+          "format": {
+            "const": "markdown",
+            "description": "初版报告格式"
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "description": "依据执行事实生成的报告正文"
+          }
+        },
+        "required": [
+          "run_id",
+          "format",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

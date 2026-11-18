@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scheduler 向子模块分发的调用输入",
+  "description": "描述 Scheduler 每次调用普通子模块时分发的数据，字段引用公共 TaskContext。此处输出指一次调用的数据，不是完整调度结束后的返回结果；向 Reporter 汇总的信息另见 reporter_input.schema.json。",
+  "$ref": "../common/task_context.schema.json"
+}

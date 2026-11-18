@@ -7,7 +7,7 @@
       "name": "Benchmark Agent",
       "base_intents": ["train", "benchmark"],
       "capabilities": ["识别任务类型与 benchmark 目标", "查询数据集 profile 并选择或校验数据集及来源", "选择或校验评价指标", "选择或校验可视化内容", "记录 benchmark 选择原因"],
-      "context_to_capture": ["任务类型", "用户指定的数据集或数据来源", "数据划分要求", "评价指标要求", "可视化要求", "benchmark 对比目标"],
+      "context_to_capture": ["用户明确描述的任务目标或类型，例如手写数字识别；即使同时与其他模块相关，也应记录", "用户指定的数据集或数据来源", "数据划分要求", "评价指标要求", "可视化要求", "benchmark 对比目标"],
       "user_request_examples": ["用 MNIST 做分类训练", "报告准确率和 F1", "画 loss 曲线", "先选合适的 benchmark"],
       "boundary": "Master 只转述这些要求；具体数据集、指标和图表由 Benchmark 结合 profile 选择。训练构建消费 Benchmark 的结构化输出。"
     },
@@ -15,10 +15,10 @@
       "id": "training_builder",
       "name": "Training Builder",
       "base_intents": ["train"],
-      "capabilities": ["依据用户意图与上游结果构建 Hytorch 训练代码", "配置数据加载和数据处理", "加载网络并处理网络结构要求", "解析 batch size、学习率和优化器等训练要求"],
-      "context_to_capture": ["训练目标", "网络或模型要求", "数据处理要求", "batch size 要求", "学习率要求", "优化器要求", "训练代码要求"],
+      "capabilities": ["结合用户需求、默认配置与 Benchmark 输出生成训练配置", "向启用的 PS Training 提供相关训练配置", "合并并校验完整配置，调用 Hytorch 组件构建训练程序"],
+      "context_to_capture": ["训练目标", "网络或模型要求", "数据加载与处理要求", "全局 batch size 要求", "学习率要求", "优化器要求", "损失函数要求", "训练轮数要求", "训练程序构建要求"],
       "user_request_examples": ["用 CNN 训练", "batch size 设为 64", "学习率用 0.001", "采用 Adam 优化器"],
-      "boundary": "不独立重选 Benchmark 已确定的数据集、评价指标和可视化方案；接收其结构化结果。"
+      "boundary": "分为配置生成和程序构建两个阶段；接收 Benchmark 及启用时 PS Training 的结构化输出，不独立重选 Benchmark 已确定的数据集、评价指标和可视化方案，不选择 Worker 数量，也不执行训练。"
     },
     {
       "id": "transfer_learning",
@@ -33,34 +33,34 @@
       "id": "gpu_monitor",
       "name": "GPU Monitor Agent",
       "base_intents": ["monitor", "optimize"],
-      "capabilities": ["监控 GPU 显存和利用率等运行状态", "按固定规则产生资源压力或训练异常事件", "为优化模块提供监控依据"],
-      "context_to_capture": ["监控目标", "用户关注的资源问题", "监控时机", "异常条件描述"],
+      "capabilities": ["采集参与训练的各 GPU 资源信息和相关 Worker 耗时", "对采样数据进行窗口统计并按程序规则输出状态或事件", "为算子优化和效果评估提供监测依据"],
+      "context_to_capture": ["监控目标", "用户关注的资源指标", "采样或检查时机", "异常条件描述"],
       "user_request_examples": ["训练时关注显存", "GPU 占用过高时提醒我"],
-      "boundary": "初版只识别调度意图或通过 mock 产生事件，不执行真实 GPU 监控。"
+      "boundary": "区分 GPU、Worker 与指标统计范围，明确表示采集失败或指标缺失；不选择 Worker 数量，不选择或应用算子策略。具体指标与事件集合待接口约定。"
     },
     {
       "id": "operator_optimization",
       "name": "Operator Optimization Agent",
       "base_intents": [],
-      "capabilities": ["针对算子性能或资源问题提出候选优化策略", "记录一次策略改动及效果"],
-      "context_to_capture": ["目标算子", "性能瓶颈描述", "资源约束", "用户给出的优化触发条件"],
+      "capabilities": ["结合监控结果、当前训练配置和可比历史，按程序规则或算法选择 GPU 算子策略", "输出明确的策略改动建议"],
+      "context_to_capture": ["目标算子", "性能目标或瓶颈描述", "资源约束", "允许或禁止的优化方式", "用户给出的优化触发条件"],
       "user_request_examples": ["显存紧张时优化算子", "矩阵乘法太慢时考虑算子优化"],
-      "boundary": "一次实验最多应用一种优化策略；不同时改动 PS Training 策略。"
+      "boundary": "只处理 GPU 算子优化；初版各 Worker 统一使用所选策略，每个评估窗口只调整一个策略项；不修改 Worker 数量，不直接执行训练或自行认定优化有效，策略应用、评估和回退由对应执行流程完成。"
     },
     {
       "id": "ps_training",
       "name": "PS Training Agent",
       "base_intents": [],
-      "capabilities": ["分析并行或参数服务器训练策略", "提出一次训练策略调整并记录效果"],
-      "context_to_capture": ["并行训练目标", "参数服务器要求", "吞吐或资源瓶颈", "用户给出的调整条件"],
-      "user_request_examples": ["调整参数服务器训练策略", "训练吞吐下降时优化并行配置"],
-      "boundary": "一次实验最多应用一种优化策略；不同时改动 Operator Optimization 策略。"
+      "capabilities": ["在训练前结合用户要求、训练配置和可用 GPU 资源，通过 LLM 提出 PS 训练配置建议", "经程序校验后输出分布式配置"],
+      "context_to_capture": ["是否使用多卡或参数服务器训练", "用户指定的 Worker 数量", "GPU 数量或使用范围", "其他资源限制"],
+      "user_request_examples": ["使用 PS 多卡训练", "用两张 GPU 训练", "训练时最多使用四张 GPU"],
+      "boundary": "初版面向单机多卡 PS，一个 Worker 对应一张 GPU；接收共享上下文及 Training Builder 的结构化配置，只补充分布式字段，不修改模型和全局 batch size；单次训练期间 Worker 数量固定，不参与训练中的算子策略选择，不保证配置最优。"
     },
     {
       "id": "reporter",
       "name": "Reporter",
       "base_intents": ["train", "report"],
-      "capabilities": ["汇总模块调用 trace", "汇总训练配置和训练指标", "解释 Benchmark 选用原因及内容", "汇总优化策略及效果"],
+      "capabilities": ["汇总模块调用 trace", "汇总训练配置和训练指标", "解释 Benchmark 选用原因及内容", "汇总实际分布式配置、Worker 数量、设备分配及建议依据", "汇总优化策略及实际评估效果，区分配置建议与实测结果"],
       "context_to_capture": ["报告范围", "用户特别关注的结果", "报告呈现要求"],
       "user_request_examples": ["训练结束后给出报告", "总结各模块的调用和效果"],
       "boundary": "基于实际执行记录生成报告，不重新选择训练或 Benchmark 配置。"

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scheduler 启动输入",
+  "description": "接收 Master 输出，仅 ready 状态可启动调度。字段定义引用 Master 输出，避免重复维护。",
+  "$ref": "../master/output.schema.json",
+  "properties": {
+    "status": {
+      "const": "ready",
+      "description": "只有 Master 已完成意图理解且允许继续执行的结果才能启动调度。"
+    }
+  }
+}

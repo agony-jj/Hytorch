@@ -37,10 +37,17 @@ def main() -> int:
     parser.add_argument("--prepare-only", action="store_true", help="仅执行阶段 A 的 mock 准备流程")
     parser.add_argument("--simulate-training", action="store_true", help="离线运行阶段 B 的固定训练 fixture，需配合 --demo")
     parser.add_argument("--simulate-optimization", action="store_true", help="离线运行阶段 C 的单策略与 Memory fixture，需配合 --demo")
-    parser.add_argument("--simulate-full", action="store_true", help="运行阶段 A-D；不加 --demo 时仅 Master 在线，其余使用固定 mock fixture")
+    parser.add_argument("--simulate-full", action="store_true", help="运行默认的完整模块 mock 流程；可用 --demo 离线测试")
     parser.add_argument("--memory-file", help="阶段 C 的 JSONL 历史文件路径")
     parser.add_argument("--mock-resource-pressure", action="store_true", help="模拟 GPU 资源压力事件")
+    parser.add_argument("--legacy-full", action="store_true", help="复现旧阶段 D 流程")
+    parser.add_argument("--mock-fail-epoch", type=int, choices=range(1, 5), help="在指定轮次模拟失败")
     args = parser.parse_args()
+    modern = not any((args.master_only, args.prepare_only, args.simulate_training,
+                      args.simulate_optimization, args.legacy_full))
+    if not modern and (args.mock_fail_epoch or args.simulate_full):
+        parser.error("完整流程选项不能与其他阶段混用")
+    args.simulate_full = args.legacy_full
     simulation_count = sum((args.simulate_training, args.simulate_optimization, args.simulate_full))
     if simulation_count and (args.master_only or args.prepare_only or simulation_count > 1
                              or ((args.simulate_training or args.simulate_optimization) and not args.demo)):
@@ -105,6 +112,21 @@ def main() -> int:
 
     print("Master 输出：")
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if modern:
+        from .module_mocks import ModuleMocks
+        from .module_scheduler import execute
+        if not args.demo:
+            print("执行模式：Master 在线，训练与报告采用 mock。")
+        modules = ModuleMocks(resource_pressure=args.mock_resource_pressure,
+                              fail_epoch=args.mock_fail_epoch, memory_file=args.memory_file)
+        try:
+            workflow = execute(result, modules)
+        except SchedulerError as exc:
+            print(f"调度失败：{exc}")
+            return 2
+        print("完整工作流结果：")
+        print(json.dumps(workflow, ensure_ascii=False, indent=2))
+        return 0 if workflow["status"] == "succeeded" else 1
     if not args.master_only:
         if args.simulate_full and not args.demo:
             print("执行模式：Master 在线；子模块、训练指标和资源事件使用固定 mock fixture。")

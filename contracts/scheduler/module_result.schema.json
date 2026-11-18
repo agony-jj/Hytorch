@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scheduler 接收的子模块执行结果",
+  "description": "调度过程中各子模块返回给 Scheduler 的统一结果，字段引用公共 AgentResult。",
+  "$ref": "../common/agent_result.schema.json"
+}

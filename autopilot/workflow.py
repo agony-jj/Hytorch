@@ -25,17 +25,18 @@ class NodeSpec:
 FULL_GRAPH = (
     NodeSpec("benchmark", ()),
     NodeSpec("training_builder", ("benchmark",)),
-    NodeSpec("transfer_learning", ("training_builder",)),
-    NodeSpec("training_start", ("training_builder", "transfer_learning")),
+    NodeSpec("ps_training", ("training_builder",)),
+    NodeSpec("training_build", ("training_builder", "ps_training")),
+    NodeSpec("transfer_learning", ("training_build",)),
+    NodeSpec("training_start", ("training_build", "transfer_learning")),
     NodeSpec("gpu_monitor", ("training_start",)),
     NodeSpec("operator_optimization", ("gpu_monitor",)),
-    NodeSpec("ps_training", ("gpu_monitor",)),
     NodeSpec("training_finish", ("training_start", "gpu_monitor", "operator_optimization", "ps_training")),
     NodeSpec("reporter", ("benchmark", "transfer_learning", "training_builder", "training_start",
                           "gpu_monitor", "operator_optimization", "ps_training", "training_finish")),
 )
-STRATEGIES = {"operator_optimization", "ps_training"}
-PREPARATION_NODES = ("benchmark", "training_builder", "transfer_learning", "training_start")
+STRATEGIES = {"operator_optimization"}
+PREPARATION_NODES = ("benchmark", "training_builder", "ps_training", "training_build", "transfer_learning", "training_start")
 
 
 class SchedulerError(Exception):
@@ -53,10 +54,12 @@ def build_graph(master_output: dict[str, Any]) -> list[dict[str, Any]]:
     if master_output["status"] != "ready":
         raise SchedulerError("用户输入尚未完成，不能构建可执行任务图")
     modules = master_output["modules"]
-    for name in PREPARATION_NODES[:-1]:
+    for name in ("benchmark", "training_builder", "ps_training", "transfer_learning"):
         if modules[name]["activation"] == "conditional":
             raise SchedulerError(f"准备阶段模块 {name} 不能等待训练事件触发")
     training_on = modules["training_builder"]["activation"] == "on"
+    if modules["ps_training"]["activation"] == "on" and not training_on:
+        raise SchedulerError("PS Training 需要启用 Training Builder")
     if modules["transfer_learning"]["activation"] == "on" and not training_on:
         raise SchedulerError("Transfer Learning 需要启用 Train Builder")
     graph = []
@@ -65,7 +68,7 @@ def build_graph(master_output: dict[str, Any]) -> list[dict[str, Any]]:
         if not set(spec.dependencies) <= seen:
             raise SchedulerError(f"固定图依赖顺序无效：{spec.node_id}")
         seen.add(spec.node_id)
-        if spec.node_id in {"training_start", "training_finish"}:
+        if spec.node_id in {"training_build", "training_start", "training_finish"}:
             activation, trigger = ("on" if training_on else "off"), None
         else:
             activation = modules[spec.node_id]["activation"]
@@ -115,7 +118,7 @@ class Scheduler:
                 failed = True
                 trace.append({"node_id": node_id, "status": "failed", "reason": "executor_missing"})
                 continue
-            module = master_output["modules"].get(node_id)
+            module = master_output["modules"].get("training_builder" if node_id == "training_build" else node_id)
             task_input: TaskContext = {
                 "run_id": run_id,
                 "shared_context": master_output["shared_context"],
@@ -414,7 +417,7 @@ class Scheduler:
                 blocked_nodes.add(node_id)
                 trace.append({"node_id": node_id, "status": "failed", "reason": "executor_missing"})
                 continue
-            module = master_output["modules"].get(node_id)
+            module = master_output["modules"].get("training_builder" if node_id == "training_build" else node_id)
             upstream = {dep: outputs[dep] for dep in node["dependencies"] if dep in outputs}
             task_input = {
                 "shared_context": master_output["shared_context"],
@@ -476,8 +479,20 @@ def make_default_mocks(events: list[str] | None = None) -> dict[str, Callable[[d
     def training_start(task_input: dict[str, Any]) -> dict[str, Any]:
         result = simple("training_start")(task_input)
         result["session_id"] = f"mock-{task_input.get('run_id', 'legacy')}"
-        result["train_plan"] = task_input["upstream"].get("training_builder", {}).get("train_plan")
+        result["train_plan"] = task_input["upstream"].get("training_build", {}).get("train_plan")
         result["transfer"] = task_input["upstream"].get("transfer_learning")
+        return result
+
+    def ps_training(task_input: dict[str, Any]) -> dict[str, Any]:
+        result = simple("ps_training")(task_input)
+        result["distributed_config"] = {"mode": "mock_ps", "worker_count": 2}
+        return result
+
+    def training_build(task_input: dict[str, Any]) -> dict[str, Any]:
+        result = simple("training_build")(task_input)
+        upstream = task_input["upstream"]
+        result["train_plan"] = {"training_config": upstream["training_builder"]["training_config"],
+                                "distributed_config": upstream.get("ps_training", {}).get("distributed_config", {"mode": "single"})}
         return result
 
     def training_finish(task_input: dict[str, Any]) -> dict[str, Any]:
@@ -512,6 +527,8 @@ def make_default_mocks(events: list[str] | None = None) -> dict[str, Callable[[d
 
     executors["benchmark"] = benchmark
     executors["training_builder"] = training_builder
+    executors["ps_training"] = ps_training
+    executors["training_build"] = training_build
     executors["training_start"] = training_start
     executors["training_finish"] = training_finish
     executors["gpu_monitor"] = monitor

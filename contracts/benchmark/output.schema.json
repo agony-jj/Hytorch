@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Benchmark Agent 输出",
+  "description": "复用公共 AgentResult 返回结构，在 payload 中组织任务、数据集、指标、可视化及选择依据。当前为宏观接口设计，不代表真实模块已实现。",
+  "$ref": "../common/agent_result.schema.json",
+  "properties": {
+    "payload": {
+      "type": "object",
+      "description": "Benchmark 产生的业务结果，由 Scheduler 传递给 Training Builder 和 Reporter。",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "object",
+          "description": "任务类型及相关描述；枚举初版仅包含已讨论的图像分类，其他类型待范围明确后扩展。",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["image_classification"],
+              "description": "任务类型。image_classification 表示图像分类，例如手写数字识别；枚举值不代表运行能力已完成验收。"
+            },
+            "description": {
+              "type": "string",
+              "description": "本次任务的自然语言说明，例如手写数字识别。"
+            }
+          }
+        },
+        "dataset": {
+          "type": "object",
+          "description": "数据集选择、来源、定位信息、划分方案和数据规格；内部字段后续定义。",
+          "additionalProperties": true
+        },
+        "metrics": {
+          "type": "array",
+          "description": "本次任务的评价指标列表；各指标参数后续定义。",
+          "items": {
+            "type": "object",
+            "description": "单个评价指标及相关要求。",
+            "additionalProperties": true
+          }
+        },
+        "visualization": {
+          "type": "array",
+          "description": "可视化方案列表；无需可视化时为空数组，具体方案参数后续定义。",
+          "items": {
+            "type": "object",
+            "description": "单个可视化方案的内容及展示或输出要求。",
+            "additionalProperties": true
+          }
+        },
+        "selection_reason": {
+          "type": "object",
+          "description": "任务、数据集、指标及可视化选择的依据，供 Reporter 汇总；内部组织方式后续定义。",
+          "additionalProperties": true
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "succeeded"}}},
+      "then": {
+        "properties": {
+          "payload": {
+            "required": ["task", "dataset", "metrics", "visualization", "selection_reason"]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # 调度器阶段 B：训练模拟与检查点事件
 
+> 历史阶段记录：PS 已调整为训练前的可选配置步骤，不再参与训练中策略选择。现行 mock 流程见[实现说明](autopilot_implementation.md)。
+
 ## 目标与边界
 
 阶段 B 在阶段 A 的 `prepare()` 之后推进一段模拟训练。调度器依据显式 `RunPolicy` 把会话推进到下一个检查点，读取 `TrainingSnapshot`，并在**尚未训练结束**的检查点调用已启用的 GPU Monitor。监控事件和逐次调用 trace 留给阶段 C 使用。本阶段不选择或应用 Operator Optimization、PS Training 策略，不写 Memory，也不生成最终 Reporter；这些节点保持 `not_started`。

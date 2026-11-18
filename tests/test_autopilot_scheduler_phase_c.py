@@ -32,10 +32,10 @@ def master(*, operator=True, ps=False):
         modules["operator_optimization"] = {"request": "conditional", "context_summary": phrase,
                                              "evidence": [phrase], "trigger": "resource_pressure"}
     if ps:
-        phrase = "显存紧张时调整并行训练"
+        phrase = "使用 PS 并行训练"
         pieces.append(phrase)
-        modules["ps_training"] = {"request": "conditional", "context_summary": phrase,
-                                  "evidence": [phrase], "trigger": "resource_pressure"}
+        modules["ps_training"] = {"request": "requested", "context_summary": phrase,
+                                  "evidence": [phrase], "trigger": None}
     return Master(FakeModel(modules)).analyze("，".join(pieces), default_policy="allowed")
 
 
@@ -140,49 +140,46 @@ class StrategyStageTests(unittest.TestCase):
         self.assertEqual(result["unevaluated_strategies"][0]["reason"], "training_failed")
         self.assertIsNone(result["pending_strategy"])
 
-    def test_second_run_prefers_relevant_positive_history(self):
+    def test_operator_receives_relevant_history(self):
         memory = InMemoryMemory()
-        first_ps = ScriptedAgent([response("ps_first", "workers", 2, 4)], expected_epochs=[2])
-        first, _ = self.run_case(master(operator=False, ps=True), [1.0, 0.8, 0.7, 0.4, 0.3],
-                                 memory, ps=first_ps, run_id="first")
-        self.assertEqual(first["strategy_records"][0]["agent_id"], "ps_training")
+        first_agent = ScriptedAgent([response("first")], expected_epochs=[2])
+        first, _ = self.run_case(master(), [1.0, 0.8, 0.7, 0.4, 0.3],
+                                 memory, operator=first_agent, run_id="first")
+        self.assertEqual(first["strategy_records"][0]["agent_id"], "operator_optimization")
         # An unrelated workload must not influence the next choice.
         unrelated = dict(memory.records[0], run_id="unrelated", workload_key="other",
                          agent_id="operator_optimization", effect=100.0)
         memory.append(unrelated)
-        second_ps = ScriptedAgent([response("ps_second", "workers", 2, 4)], expected_epochs=[2])
-        operator = ScriptedAgent([response("operator_unused")], expected_epochs=[2])
+        operator = ScriptedAgent([response("operator_second")], expected_epochs=[2])
         second, _ = self.run_case(master(operator=True, ps=True), [1.0, 0.8, 0.7, 0.5, 0.4],
-                                  memory, operator=operator, ps=second_ps, run_id="second")
-        self.assertEqual(len(operator.calls), 0)
-        self.assertEqual(len(second_ps.calls), 1)
+                                  memory, operator=operator, run_id="second")
+        self.assertEqual(len(operator.calls), 1)
         selection = next(x for x in second["trace"] if x["node_id"] == "strategy_selection" and x["status"] == "succeeded")
-        self.assertEqual(selection["selected"], "ps_training")
-        self.assertEqual(len(second_ps.calls[0]["memory_summary"]), 1)
+        self.assertEqual(selection["selected"], "operator_optimization")
+        self.assertEqual(len(operator.calls[0]["memory_summary"]), 1)
 
-    def test_tie_uses_fixed_operator_first(self):
+    def test_ps_runs_before_operator(self):
         memory = InMemoryMemory()
         operator = ScriptedAgent([response("operator_first")], expected_epochs=[2])
-        ps = ScriptedAgent([response("ps_unused")], expected_epochs=[2])
+        ps = ScriptedAgent([{"status": "succeeded", "payload": {"distributed_config": {"mode": "mock_ps"}}, "events": [], "error": None, "mock": True}])
         result, _ = self.run_case(master(operator=True, ps=True), [1.0, 0.8, 0.7, 0.5, 0.4],
                                   memory, operator=operator, ps=ps)
         self.assertEqual(len(operator.calls), 1)
-        self.assertEqual(len(ps.calls), 0)
+        self.assertEqual(len(ps.calls), 1)
+        self.assertIsNone(ps.calls[0]["epoch"])
         self.assertEqual(result["strategy_records"][0]["agent_id"], "operator_optimization")
 
-    def test_two_agents_run_in_separate_evaluation_windows(self):
+    def test_operator_runs_in_separate_evaluation_windows(self):
         memory = InMemoryMemory()
-        operator = ScriptedAgent([response("operator_bad")], expected_epochs=[2])
-        ps = ScriptedAgent([response("ps_good", "workers", 2, 4)], expected_epochs=[4])
+        operator = ScriptedAgent([response("operator_bad"), response("operator_good")], expected_epochs=[2, 4])
         result, runner = self.run_case(master(operator=True, ps=True),
                                        [1.0, 0.8, 0.85, 0.9, 0.8, 0.7, 0.6],
-                                       memory, operator=operator, ps=ps)
-        self.assertEqual([x["epoch"] for x in operator.calls], [2])
-        self.assertEqual([x["epoch"] for x in ps.calls], [4])
+                                       memory, operator=operator)
+        self.assertEqual([x["epoch"] for x in operator.calls], [2, 4])
         self.assertEqual([x["action"] for x in runner.change_log], ["apply", "rollback", "apply"])
         self.assertEqual([(x["agent_id"], x["applied_epoch"], x["evaluated_epoch"])
                           for x in memory.records],
-                         [("operator_optimization", 2, 4), ("ps_training", 4, 6)])
+                         [("operator_optimization", 2, 4), ("operator_optimization", 4, 6)])
         self.assertEqual(result["status"], "training_completed")
 
     def test_invalid_multi_change_cannot_modify_runner(self):
@@ -208,18 +205,16 @@ class StrategyStageTests(unittest.TestCase):
         self.assertEqual(len(result["strategy_records"]), 1)
         self.assertIn("write_failed", [x.get("reason") for x in result["trace"]])
 
-    def test_memory_read_failure_uses_fixed_order_and_records_error(self):
+    def test_memory_read_failure_still_runs_operator_and_records_error(self):
         class BrokenReadMemory(InMemoryMemory):
             def list_records(self, *_args):
                 raise MemoryStoreError("mock read failure")
 
         operator = ScriptedAgent([response("fallback_operator")], expected_epochs=[2])
-        ps = ScriptedAgent([response("unused_ps")], expected_epochs=[2])
         result, _ = self.run_case(master(operator=True, ps=True), [1.0, 0.8, 0.7, 0.5, 0.4],
-                                  BrokenReadMemory(), operator=operator, ps=ps)
+                                  BrokenReadMemory(), operator=operator)
         self.assertEqual(result["status"], "training_completed")
         self.assertEqual(len(operator.calls), 1)
-        self.assertEqual(len(ps.calls), 0)
         self.assertTrue(result["memory_incomplete"])
         self.assertIn("read_failed", [x.get("reason") for x in result["trace"]])
 

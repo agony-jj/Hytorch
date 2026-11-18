@@ -45,6 +45,8 @@ missing 的每项必须是 {"module":"模块名","aspect":"缺少的用户任务
 示例：{"primary_intent":"train","summary":"训练图像分类模型","modules":{},"missing":[]}
 请阅读随本请求提供的子 Agent 能力 profile 库，依据 capabilities、context_to_capture 和 boundary
 为用户要求匹配模块。即使用户没有说出 Agent 名称，也要按 profile 的职责归入对应模块。
+同一段用户原文可以同时属于多个模块，应分别写入相关模块的 context_summary 和 evidence。
+用户明确给出的任务目标或类型（例如手写数字识别）必须归入 benchmark；若也与训练构建有关，可同时归入 training_builder，不要据此猜测具体数据集。
 modules 只列用户明确提出的能力或要求，不要自行选定用户未指定的选项。
 训练/benchmark/报告的基础路由由程序完成，不需要为了基础路由编造 evidence。
 模块名只能取自提供的 profile 库的 id。
@@ -202,7 +204,7 @@ class Master:
                                  "context_summary": item["context_summary"], "evidence": item["evidence"],
                                  "trigger": item["trigger"]}
         # A monitor supplies the event used by conditional optimization agents.
-        if any(modules[name]["activation"] == "conditional" for name in ("operator_optimization", "ps_training")):
+        if modules["operator_optimization"]["activation"] == "conditional":
             if "gpu_monitor" not in semantic["modules"]:
                 modules["gpu_monitor"] = {"activation": "on", "context_summary": "", "evidence": [], "trigger": None}
         missing = list(semantic["missing"])
@@ -213,8 +215,11 @@ class Master:
         if intent == "optimize" and all(modules[x]["activation"] == "off" for x in ("operator_optimization", "ps_training")):
             missing.append({"module": "operator_optimization", "aspect": "需要说明希望优化的方面"})
             hard_missing = True
-        if any(modules[x]["activation"] != "off" for x in ("operator_optimization", "ps_training")) and modules["gpu_monitor"]["activation"] == "off":
+        if modules["operator_optimization"]["activation"] != "off" and modules["gpu_monitor"]["activation"] == "off":
             missing.append({"module": "gpu_monitor", "aspect": "优化需要监控事件，但当前要求关闭监控"})
+            hard_missing = True
+        if modules["ps_training"]["activation"] == "conditional":
+            missing.append({"module": "ps_training", "aspect": "当前不支持训练中按条件调整 Worker 数量，请明确训练前是否启用 PS"})
             hard_missing = True
         if not any(item["activation"] != "off" for item in modules.values()):
             missing.append({"module": baseline[0], "aspect": "需要确认至少一项要执行的能力"})

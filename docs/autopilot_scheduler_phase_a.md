@@ -1,5 +1,7 @@
 # 调度器阶段 A：契约、固定图与准备流程
 
+> 历史阶段记录：PS 已调整为训练前的可选配置步骤，不再参与训练中策略选择。现行 mock 流程见[实现说明](autopilot_implementation.md)。
+
 ## 目标和边界
 
 阶段 A 接收**已经通过 Master v1 校验且状态为 `ready`** 的结果，生成完整任务图的激活快照，并只运行准备节点。执行顺序固定为 `benchmark → training_builder → transfer_learning（可选）→ training_start`。`training_start` 在本阶段仅返回模拟训练会话描述，不推进 epoch。Master 状态为 `needs_rephrase` 或 `needs_more_info` 时禁止调度。

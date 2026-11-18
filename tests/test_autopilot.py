@@ -112,6 +112,22 @@ class MasterTests(unittest.TestCase):
         self.assertEqual(benchmark_task["input"]["shared_context"]["raw_input"], user_text)
         self.assertIn("benchmark", builder_task["input"]["upstream"])
 
+    def test_task_goal_can_be_shared_between_modules(self):
+        raw = "训练一个CNN模型，用于手写数字识别。"
+        goal = "手写数字识别"
+        modules = {
+            "benchmark": requested(goal, [goal]),
+            "training_builder": requested("训练CNN用于手写数字识别", ["训练一个CNN模型", goal]),
+        }
+        model = FakeModel(semantics(summary=raw, modules=modules))
+        result = Master(model).analyze(raw)
+        self.assertEqual(result["modules"]["benchmark"]["evidence"], [goal])
+        self.assertIn(goal, result["modules"]["training_builder"]["evidence"])
+        self.assertIn("同一段用户原文可以同时属于多个模块", model.messages[0][0]["content"])
+        workflow = Scheduler(make_default_mocks()).run(result)
+        benchmark = next(x for x in workflow["trace"] if x["node_id"] == "benchmark")
+        self.assertEqual(benchmark["input"]["module_context"], goal)
+
     def test_conditional_optimization_adds_monitor(self):
         modules = {"operator_optimization": requested("显存紧张时优化算子", ["显存紧张时优化算子"],
                                                     "conditional", "resource_pressure")}
@@ -166,7 +182,7 @@ class SchedulerTests(unittest.TestCase):
 
     def test_full_graph_and_disabled_nodes(self):
         graph = build_graph(self.ready)
-        self.assertEqual(len(graph), 9)
+        self.assertEqual(len(graph), 10)
         result = Scheduler(make_default_mocks()).run(self.ready)
         self.assertEqual(result["states"]["training_finish"], "succeeded")
         self.assertEqual(result["states"]["gpu_monitor"], "skipped")
@@ -182,7 +198,6 @@ class SchedulerTests(unittest.TestCase):
     def test_conditional_trigger_and_single_strategy(self):
         modules = {
             "operator_optimization": requested("显存紧张时算子优化", ["显存紧张时算子优化"], "conditional", "resource_pressure"),
-            "ps_training": requested("显存紧张时调整并行训练", ["显存紧张时调整并行训练"], "conditional", "resource_pressure"),
         }
         master = Master(FakeModel(semantics(modules=modules))).analyze("训练图像分类模型，显存紧张时算子优化，显存紧张时调整并行训练", default_policy="allowed")
         quiet = Scheduler(make_default_mocks()).run(master)
@@ -217,24 +232,43 @@ class PreparationPhaseTests(unittest.TestCase):
         self.raw = "训练图像分类模型"
         self.ready = Master(FakeModel(semantics(summary=self.raw))).analyze(self.raw, default_policy="allowed")
 
+    def test_ps_configuration_handoff_and_failure(self):
+        raw = "训练图像分类模型，使用 PS"
+        modules = {"ps_training": requested("使用 PS", ["使用 PS"])}
+        ready = Master(FakeModel(semantics(modules=modules))).analyze(raw, default_policy="allowed")
+        self.assertEqual(ready["status"], "ready")
+        self.assertEqual(ready["modules"]["gpu_monitor"]["activation"], "off")
+        result = Scheduler(make_default_mocks()).prepare(ready)
+        ps_trace = next(x for x in result["trace"] if x["node_id"] == "ps_training")
+        self.assertIn("training_config", ps_trace["input"]["upstream"]["training_builder"])
+        self.assertEqual(result["training_session"]["train_plan"]["distributed_config"]["mode"], "mock_ps")
+        executors = make_default_mocks()
+        def fail(_):
+            raise RuntimeError("PS failed")
+        executors["ps_training"] = fail
+        failed = Scheduler(executors).prepare(ready)
+        self.assertEqual(failed["states"]["ps_training"], "failed")
+        self.assertEqual(failed["states"]["training_build"], "skipped")
+        self.assertEqual(failed["states"]["training_start"], "skipped")
+
     def test_fixed_graph_and_preparation_handoff(self):
         graph = build_graph(self.ready)
         self.assertEqual([node["node_id"] for node in graph[:4]],
-                         ["benchmark", "training_builder", "transfer_learning", "training_start"])
+                         ["benchmark", "training_builder", "ps_training", "training_build"])
         self.assertEqual(graph[1]["dependencies"], ["benchmark"])
         self.assertEqual(graph[2]["dependencies"], ["training_builder"])
-        self.assertEqual(graph[3]["dependencies"], ["training_builder", "transfer_learning"])
+        self.assertEqual(graph[3]["dependencies"], ["training_builder", "ps_training"])
         result = Scheduler(make_default_mocks()).prepare(self.ready, run_id="phase-a-1")
         self.assertEqual(result["status"], "ready_for_training")
         self.assertEqual([x["node_id"] for x in result["trace"]],
-                         ["benchmark", "training_builder", "transfer_learning", "training_start"])
+                         ["benchmark", "training_builder", "ps_training", "training_build", "transfer_learning", "training_start"])
         self.assertEqual(result["states"]["transfer_learning"], "skipped")
         self.assertEqual(result["states"]["gpu_monitor"], "not_started")
         builder_input = result["trace"][1]["input"]
         self.assertEqual(builder_input["shared_context"]["raw_input"], self.raw)
         self.assertEqual(builder_input["run_id"], "phase-a-1")
         self.assertEqual(builder_input["upstream"]["benchmark"]["dataset_spec"]["source"], "mock_dataset")
-        self.assertEqual(result["training_session"]["train_plan"], result["outputs"]["training_builder"]["train_plan"])
+        self.assertEqual(result["training_session"]["train_plan"], result["outputs"]["training_build"]["train_plan"])
         self.assertTrue(result["training_session"]["mock"])
 
     def test_transfer_runs_after_builder_and_reaches_session(self):
@@ -243,8 +277,8 @@ class PreparationPhaseTests(unittest.TestCase):
         ready = Master(FakeModel(semantics(modules=modules))).analyze(raw, default_policy="allowed")
         result = Scheduler(make_default_mocks()).prepare(ready, run_id="phase-a-transfer")
         self.assertEqual([x["node_id"] for x in result["trace"] if x["status"] == "succeeded"],
-                         ["benchmark", "training_builder", "transfer_learning", "training_start"])
-        self.assertIn("training_builder", result["trace"][2]["input"]["upstream"])
+                         ["benchmark", "training_builder", "training_build", "transfer_learning", "training_start"])
+        self.assertIn("training_build", next(x for x in result["trace"] if x["node_id"] == "transfer_learning")["input"]["upstream"])
         self.assertEqual(result["training_session"]["transfer"], result["outputs"]["transfer_learning"])
 
     def test_module_summary_and_evidence_reach_only_its_executor(self):

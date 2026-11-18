@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "模块调用输入 TaskContext",
+  "description": "Scheduler 传给子模块的公共输入结构；上游业务字段和历史记录细节由对应接口另行定义。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "shared_context",
+    "module_context",
+    "module_evidence",
+    "default_policy",
+    "epoch",
+    "upstream",
+    "memory_summary",
+    "prior_trace"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Scheduler 为本次任务运行生成的标识，同一次运行的调用保持一致。"
+    },
+    "shared_context": {
+      "type": "object",
+      "description": "Master 提供的共享原文和总体摘要。",
+      "additionalProperties": false,
+      "required": [
+        "raw_input",
+        "summary"
+      ],
+      "properties": {
+        "raw_input": {
+          "type": "string",
+          "description": "最初任务描述及补充信息合并后的完整原文。"
+        },
+        "summary": {
+          "type": "string",
+          "description": "总体任务摘要。"
+        }
+      }
+    },
+    "module_context": {
+      "type": "string",
+      "description": "当前模块的语义上下文摘要；没有专属要求时可为空字符串。"
+    },
+    "module_evidence": {
+      "type": "array",
+      "description": "支撑当前模块摘要的原文片段；允许与其他模块重叠，没有专属依据时为空数组。",
+      "items": {
+        "type": "string",
+        "description": "用户原文的连续片段。"
+      }
+    },
+    "default_policy": {
+      "enum": [
+        "undecided",
+        "allowed",
+        "declined"
+      ],
+      "description": "用户尚未决定、允许或拒绝默认设置；Scheduler 原样传递，不自行改变。"
+    },
+    "epoch": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "调用对应的训练轮次；训练前或不适用时为 null。保留该字段不表示 Scheduler 按轮次调度；Runner 启动时为 null，训练内调用组织留在 Runner 内部。"
+    },
+    "upstream": {
+      "type": "object",
+      "description": "按上游节点标识组织所需的业务结果，通常来自 AgentResult.payload；不是完整返回信封。无上游结果时为空对象。",
+      "additionalProperties": {
+        "type": "object",
+        "description": "一个上游节点的业务结果。",
+        "additionalProperties": true
+      }
+    },
+    "memory_summary": {
+      "type": "array",
+      "description": "为本次调用提供的相关历史记录；无需或尚无历史时为空数组。",
+      "items": {
+        "type": "object",
+        "description": "一条历史记录，具体字段后续定义。",
+        "additionalProperties": true
+      }
+    },
+    "prior_trace": {
+      "type": "array",
+      "description": "为本次调用提供的已有执行记录；没有提供时为空数组。",
+      "items": {
+        "type": "object",
+        "description": "一条执行记录，具体字段后续定义。",
+        "additionalProperties": true
+      }
+    }
+  }
+}

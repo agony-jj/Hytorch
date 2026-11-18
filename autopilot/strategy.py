@@ -10,7 +10,7 @@ from .contracts import (RunPolicy, StrategyRecord, TaskContext, TrainingSnapshot
 from .memory import StrategyMemory
 
 
-STRATEGY_ORDER = ("operator_optimization", "ps_training")
+STRATEGY_ORDER = ("operator_optimization",)
 
 
 class StrategyController:

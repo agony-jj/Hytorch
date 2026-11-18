@@ -7,3 +7,5 @@ grpcio
 protobuf
 tensorboard
 matplotlib
+jsonschema>=4.18
+referencing>=0.28

@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scheduler 汇总并传给 Reporter 的信息",
+  "description": "Scheduler 发给 Reporter 的六类汇总信息，字段引用 Reporter 输入定义；当前仅完成顶层设计。",
+  "$ref": "../reporter/input.schema.json"
+}

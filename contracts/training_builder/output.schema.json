@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Training Builder 配置生成阶段输出",
+  "description": "复用 AgentResult 信封，定义经 Scheduler 提供给 PS Training 的训练信息子集；不定义 Builder 内部完整训练配置或最终训练程序。",
+  "$ref": "../common/agent_result.schema.json",
+  "properties": {
+    "payload": {
+      "type": "object",
+      "description": "供 PS Training 理解训练负载的配置生成结果。",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "object",
+          "description": "任务类型与说明，应与 Benchmark 的任务结果保持一致。",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"type": "string", "enum": ["image_classification"], "description": "任务类型，沿用 Benchmark 初版枚举；后续同步扩展。"},
+            "description": {"type": "string", "description": "训练任务的简要说明。"}
+          }
+        },
+        "model": {
+          "type": "object",
+          "description": "模型标识或结构及已知规模信息，供估计计算与参数同步负载；未知的可选信息省略，不作猜测。",
+          "required": ["name"],
+          "additionalProperties": false,
+          "properties": {
+            "name": {"type": "string", "minLength": 1, "description": "模型名称或结构标识。"},
+            "parameter_count": {"type": "integer", "minimum": 1, "description": "已知的模型参数总数；无法取得时省略。"}
+          }
+        },
+        "data": {
+          "type": "object",
+          "description": "已知的训练数据规模和单样本规格；未知信息省略。",
+          "additionalProperties": false,
+          "properties": {
+            "training_samples": {"type": "integer", "minimum": 1, "description": "训练集样本数；未知时省略。"},
+            "sample_shape": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1, "description": "单个样本对应维度的大小。"}, "description": "不含 batch 维度的单样本形状；未知时省略。"},
+            "sample_dtype": {"type": "string", "minLength": 1, "description": "输入样本的数据类型标识；未知时省略。"}
+          }
+        },
+        "training": {
+          "type": "object",
+          "description": "影响批次分配和计算负载的训练设定。",
+          "required": ["global_batch_size"],
+          "additionalProperties": false,
+          "properties": {
+            "global_batch_size": {"type": "integer", "minimum": 1, "description": "一次全局训练步骤使用的样本数，不是单 Worker 的局部 batch size。"},
+            "precision": {"type": "string", "minLength": 1, "description": "训练计算精度标识；未知时省略，具体取值待实现时约定。"}
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "succeeded"}}},
+      "then": {"properties": {"payload": {"required": ["task", "model", "data", "training"]}}}
+    }
+  ]
+}

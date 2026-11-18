@@ -81,6 +81,31 @@ def optimizer_agent():
 
 
 class FullWorkflowTests(unittest.TestCase):
+    def test_report_distinguishes_ps_configuration_and_operator_effect(self):
+        phrase = "使用 PS 并行训练"
+        output = Master(FakeModel({"ps_training": {"request": "requested", "context_summary": phrase,
+                          "evidence": [phrase], "trigger": None}})).analyze(
+                              "训练图像分类模型，" + phrase, default_policy="allowed")
+        result, _, _ = self.execute(output)
+        self.assertEqual(result["report_status"], "succeeded")
+        self.assertEqual(result["report"]["training"]["distributed_config"]["mode"], "mock_ps")
+        self.assertEqual(result["report"]["optimization"]["records"], [])
+        self.assertFalse(any(x["node_id"] == "ps_training" for x in result["report"]["optimization"]["trace"]))
+
+    def test_report_single_mode_and_ps_failure(self):
+        result, _, _ = self.execute(master())
+        self.assertEqual(result["report"]["training"]["distributed_config"]["mode"], "single")
+        phrase = "使用 PS 并行训练"
+        output = Master(FakeModel({"ps_training": {"request": "requested", "context_summary": phrase,
+                          "evidence": [phrase], "trigger": None}})).analyze(
+                              "训练图像分类模型，" + phrase, default_policy="allowed")
+        executors = make_default_mocks()
+        executors["ps_training"] = lambda _: {"status": "failed", "payload": {}, "events": [], "error": "PS failed", "mock": True}
+        result = Scheduler(executors).run_full(output, policy(), TrainingRunner(frames()), InMemoryMemory())
+        self.assertEqual(result["execution_status"], "preparation_failed")
+        self.assertEqual(result["report_status"], "succeeded")
+        self.assertIsNone(result["report"]["training"]["distributed_config"])
+        self.assertTrue(any(x["node_id"] == "ps_training" for x in result["report"]["failures"]))
     def execute(self, output, *, fail_epoch=None, memory=None, pressure=True,
                 fail_monitor=False, reporter=None, benchmark=None, builder=None, run_id="full-run"):
         executors = make_default_mocks()
@@ -112,7 +137,7 @@ class FullWorkflowTests(unittest.TestCase):
         self.assertEqual(report["training"]["final_metrics"], {"loss": 0.4})
         self.assertEqual([x["epoch"] for x in report["training"]["checkpoints"]], [2, 4, 5])
         calls = [x["node_id"] for x in report["module_calls"]]
-        self.assertEqual(calls[:3], ["benchmark", "training_builder", "training_start"])
+        self.assertEqual(calls[:4], ["benchmark", "training_builder", "training_build", "training_start"])
         self.assertEqual(calls.count("gpu_monitor"), 2)
         self.assertEqual(calls.count("operator_optimization"), 1)
         self.assertEqual(len(report["optimization"]["records"]), 1)
@@ -275,10 +300,10 @@ class FullWorkflowTests(unittest.TestCase):
                     "--memory-file", str(path)]
             with patch.object(sys, "argv", argv), patch("builtins.print") as printed:
                 self.assertEqual(main(), 0)
-            self.assertEqual(len(JsonlMemory(path).list_records("demo_image_classification", "loss", "minimize")), 1)
+            self.assertEqual(len(path.read_text(encoding="utf8").splitlines()), 1)
             output = "\n".join(str(call.args[0]) for call in printed.call_args_list)
-            self.assertIn('"report_status": "succeeded"', output)
-            self.assertIn('"run_status": "training_completed"', output)
+            self.assertIn('"format": "markdown"', output)
+            self.assertIn('"completed_epochs": 4', output)
 
     def test_cli_online_master_runs_full_mock_workflow(self):
         from autopilot.__main__ import main
@@ -297,19 +322,30 @@ class FullWorkflowTests(unittest.TestCase):
                  patch("builtins.print") as printed:
                 self.assertEqual(main(), 0)
             model_class.assert_called_once_with("secret-for-test")
-            records = JsonlMemory(path).list_records("demo_image_classification", "loss", "minimize")
+            records = path.read_text(encoding="utf8").splitlines()
             self.assertEqual(len(records), 1)
             output = "\n".join(str(call.args[0]) for call in printed.call_args_list)
             self.assertIn("Master 在线", output)
-            self.assertIn('"report_status": "succeeded"', output)
+            self.assertIn('"format": "markdown"', output)
             self.assertNotIn("secret-for-test", output)
+
+    def test_cli_training_failure_still_reports_partial_results(self):
+        from autopilot.__main__ import main
+        argv = ["autopilot", "--demo", "--mock-resource-pressure", "--mock-fail-epoch", "3"]
+        with patch.object(sys, "argv", argv), patch("builtins.print") as printed:
+            self.assertEqual(main(), 1)
+        run = json.loads(printed.call_args_list[-1].args[0])
+        self.assertEqual(run["report_input"]["training"]["completed_epochs"], 2)
+        self.assertEqual(run["report_input"]["resource_optimization"]["unevaluated"], ["matmul-B"])
+        self.assertEqual(run["calls"][-1], {"node_id": "reporter", "status": "succeeded"})
+        self.assertIn(run["report_input"]["execution"]["reason"], run["report"]["content"])
 
     def test_cli_online_ps_route_has_a_valid_mock_executor(self):
         from autopilot.__main__ import main
 
         phrase = "显存紧张时调整并行训练"
-        modules = {"ps_training": {"request": "conditional", "context_summary": phrase,
-                                   "evidence": [phrase], "trigger": "resource_pressure"}}
+        modules = {"ps_training": {"request": "requested", "context_summary": phrase,
+                                   "evidence": [phrase], "trigger": None}}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "ps-history.jsonl"
             argv = ["autopilot", "--simulate-full", "--mock-resource-pressure", "--memory-file", str(path)]
@@ -320,7 +356,7 @@ class FullWorkflowTests(unittest.TestCase):
                  patch("builtins.print"):
                 self.assertEqual(main(), 0)
             records = JsonlMemory(path).list_records("demo_image_classification", "loss", "minimize")
-            self.assertEqual(records[0]["agent_id"], "ps_training")
+            self.assertEqual(records, [])
 
 
 if __name__ == "__main__":

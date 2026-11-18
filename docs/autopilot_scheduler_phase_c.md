@@ -1,5 +1,7 @@
 # 调度器阶段 C：单策略优化与 Memory
 
+> 历史阶段记录：PS 已调整为训练前的可选配置步骤，不再参与训练中策略选择。现行 mock 流程见[实现说明](autopilot_implementation.md)。
+
 ## 目标和边界
 
 阶段 C 在阶段 B 的每个中途检查点读取 GPU Monitor 输出的注册事件，由程序筛选并选择 Operator Optimization 或 PS Training。任一时刻最多有一个待评估策略；评估窗口完成后才计算效果、采纳或回退，并写入 Memory。它使用 `run_optimization_stage(master_output, policy, runner, memory)` 入口，复用阶段 A 的准备流程和阶段 B 的训练循环。

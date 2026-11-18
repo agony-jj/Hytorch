@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Scheduler 向 Reporter 提供的六类信息",
+  "properties": {
+    "task": {
+      "type": "object",
+      "description": "任务身份与来源",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "运行标识"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "用户任务"
+        },
+        "mock": {
+          "type": "boolean",
+          "description": "是否模拟运行"
+        },
+        "default_policy": {
+          "enum": [
+            "allowed",
+            "declined",
+            "undecided"
+          ],
+          "description": "默认许可"
+        },
+        "report_requirements": {
+          "type": "string",
+          "description": "报告要求"
+        }
+      },
+      "required": [
+        "run_id",
+        "description",
+        "mock"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "type": "object",
+      "description": "Reporter 调用前的执行事实",
+      "properties": {
+        "status": {
+          "enum": [
+            "succeeded",
+            "failed"
+          ],
+          "description": "运行状态"
+        },
+        "calls": {
+          "type": "array",
+          "description": "有序调用记录",
+          "items": {
+            "type": "object",
+            "description": "模块调用",
+            "properties": {
+              "node_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "模块标识"
+              },
+              "status": {
+                "enum": [
+                  "succeeded",
+                  "failed",
+                  "skipped"
+                ],
+                "description": "调用结果"
+              },
+              "error": {
+                "type": "string",
+                "minLength": 1,
+                "description": "失败说明"
+              }
+            },
+            "required": [
+              "node_id",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "blocked_steps": {
+          "type": "array",
+          "description": "被阻断的节点",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "description": "节点名称"
+          }
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "运行说明"
+        }
+      },
+      "required": [
+        "status",
+        "calls"
+      ],
+      "additionalProperties": false
+    },
+    "configuration": {
+      "type": "object",
+      "description": "实际配置与来源",
+      "properties": {
+        "status": {
+          "enum": [
+            "complete",
+            "incomplete"
+          ],
+          "description": "配置完整性"
+        },
+        "benchmark": {
+          "type": "object",
+          "description": "实验基准"
+        },
+        "training": {
+          "type": "object",
+          "description": "训练配置"
+        },
+        "distributed_config": {
+          "type": "object",
+          "description": "PS 配置"
+        },
+        "selection_reason": {
+          "type": "object",
+          "description": "各模块选择依据"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "description": "说明"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "training": {
+      "type": "object",
+      "description": "训练结果",
+      "properties": {
+        "status": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_started"
+          ],
+          "description": "训练状态"
+        },
+        "completed_epochs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "已完成轮数"
+        },
+        "metrics": {
+          "type": "object",
+          "description": "已获得的指标",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "失败或未启动原因"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "resource_optimization": {
+      "type": "object",
+      "description": "监控和优化事实",
+      "properties": {
+        "status": {
+          "enum": [
+            "completed",
+            "not_enabled",
+            "partial",
+            "failed"
+          ],
+          "description": "运行状态"
+        },
+        "monitor_windows": {
+          "type": "array",
+          "description": "监控窗口",
+          "items": {
+            "$ref": "../gpu_monitor/output.schema.json#/then/properties/payload",
+            "description": "窗口"
+          }
+        },
+        "strategy_records": {
+          "type": "array",
+          "description": "已结算记录",
+          "items": {
+            "type": "object",
+            "description": "可按负载检索的一条历史记录",
+            "properties": {
+              "run_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "来源运行"
+              },
+              "workload_key": {
+                "type": "string",
+                "minLength": 1,
+                "description": "用于筛选可比任务的标识"
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "应用轮次"
+              },
+              "proposal": {
+                "$ref": "../operator_optimization/output.schema.json#/then/properties/payload",
+                "description": "实际采用的建议"
+              },
+              "evaluation": {
+                "$ref": "../evaluator/output.schema.json#/then/properties/payload",
+                "description": "评估结果"
+              },
+              "outcome": {
+                "enum": [
+                  "kept",
+                  "rolled_back",
+                  "rollback_failed"
+                ],
+                "description": "Runner 实际处置结果"
+              }
+            },
+            "required": [
+              "run_id",
+              "workload_key",
+              "epoch",
+              "proposal",
+              "evaluation",
+              "outcome"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unevaluated": {
+          "type": "array",
+          "description": "未结算的策略标识",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "description": "策略标识"
+          }
+        },
+        "memory_incomplete": {
+          "type": "boolean",
+          "description": "历史读写是否不完整"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "description": "说明"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "artifacts": {
+      "type": "array",
+      "description": "实际已保存的产物",
+      "items": {
+        "type": "object",
+        "description": "产物位置",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "description": "产物类型"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "本次运行可解析的路径"
+          }
+        },
+        "required": [
+          "kind",
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "task",
+    "execution",
+    "configuration",
+    "training",
+    "resource_optimization",
+    "artifacts"
+  ],
+  "additionalProperties": false
+}

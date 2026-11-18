@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Master Agent 输入",
+  "description": "描述用户任务及补充信息。模块能力 Profile 由系统加载，不属于用户任务输入。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["user_text"],
+  "properties": {
+    "user_text": {
+      "type": "string",
+      "description": "用户最初提交的自然语言任务描述。"
+    },
+    "supplements": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "string",
+        "description": "用户某一次提交的补充说明。"
+      },
+      "default": null,
+      "description": "用户后续补充的信息，按照提交顺序排列。Master 将其与 user_text 合并后重新理解；未提供或为 null 时表示没有补充信息。"
+    },
+    "default_policy": {
+      "type": "string",
+      "enum": ["undecided", "allowed", "declined"],
+      "default": "undecided",
+      "description": "用户对采用默认设置的许可状态：undecided 表示未决定，allowed 表示允许，declined 表示拒绝。由交互程序根据用户选择提供，LLM 不得自行改变。允许默认设置不代表 Master 已确定具体配置。"
+    }
+  }
+}

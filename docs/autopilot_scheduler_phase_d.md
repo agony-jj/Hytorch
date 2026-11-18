@@ -1,5 +1,7 @@
 # 调度器阶段 D：Reporter 与完整流程验收
 
+> 历史阶段记录：PS 已调整为训练前的可选配置步骤，不再参与训练中策略选择。现行 mock 流程见[实现说明](autopilot_implementation.md)。
+
 ## 目标和边界
 
 阶段 D 增加 `Scheduler.run_full()`，把阶段 A 的准备、阶段 B 的检查点训练、阶段 C 的单策略与 Memory，以及最后的 Reporter 串成一个完整的 mock 工作流。Reporter 在准备或训练失败后仍会运行，汇总已发生的事实。用户明确关闭 Reporter 时不调用；Reporter 自身失败时保留先前执行结果与 trace，并将总状态标记为 `report_failed`。

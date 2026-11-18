@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "../common/agent_result.schema.json",
+  "description": "可比窗口的策略评价",
+  "if": {
+    "properties": {
+      "status": {
+        "const": "succeeded"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "payload": {
+        "type": "object",
+        "description": "可比窗口的策略评价",
+        "properties": {
+          "metric": {
+            "type": "string",
+            "minLength": 1,
+            "description": "比较指标"
+          },
+          "before": {
+            "type": "number",
+            "description": "基线窗口指标"
+          },
+          "after": {
+            "type": "number",
+            "description": "应用后窗口指标"
+          },
+          "direction": {
+            "enum": [
+              "maximize",
+              "minimize"
+            ],
+            "description": "优化方向"
+          },
+          "reward": {
+            "type": "number",
+            "description": "按评价规则得到的奖励"
+          },
+          "decision": {
+            "enum": [
+              "keep",
+              "rollback"
+            ],
+            "description": "交给 Runner 的建议"
+          }
+        },
+        "required": [
+          "metric",
+          "before",
+          "after",
+          "direction",
+          "reward",
+          "decision"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

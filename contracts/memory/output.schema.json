@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "../common/agent_result.schema.json",
+  "description": "查询或写入结果",
+  "if": {
+    "properties": {
+      "status": {
+        "const": "succeeded"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "payload": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "查询结果",
+            "properties": {
+              "operation": {
+                "const": "query",
+                "description": "查询"
+              },
+              "records": {
+                "type": "array",
+                "description": "可比记录；无匹配时为空数组",
+                "items": {
+                  "type": "object",
+                  "description": "可按负载检索的一条历史记录",
+                  "properties": {
+                    "run_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "来源运行"
+                    },
+                    "workload_key": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "用于筛选可比任务的标识"
+                    },
+                    "epoch": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "应用轮次"
+                    },
+                    "proposal": {
+                      "$ref": "../operator_optimization/output.schema.json#/then/properties/payload",
+                      "description": "实际采用的建议"
+                    },
+                    "evaluation": {
+                      "$ref": "../evaluator/output.schema.json#/then/properties/payload",
+                      "description": "评估结果"
+                    },
+                    "outcome": {
+                      "enum": [
+                        "kept",
+                        "rolled_back",
+                        "rollback_failed"
+                      ],
+                      "description": "Runner 实际处置结果"
+                    }
+                  },
+                  "required": [
+                    "run_id",
+                    "workload_key",
+                    "epoch",
+                    "proposal",
+                    "evaluation",
+                    "outcome"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "operation",
+              "records"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "写入确认",
+            "properties": {
+              "operation": {
+                "const": "write",
+                "description": "写入"
+              },
+              "record_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "已持久化记录标识"
+              }
+            },
+            "required": [
+              "operation",
+              "record_id"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "查询或写入结果"
+      }
+    }
+  }
+}

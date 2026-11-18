@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "模块执行结果 AgentResult",
+  "description": "子模块返回给 Scheduler 的统一结果结构；payload 内部业务字段由各模块另行定义。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "payload",
+    "events",
+    "error",
+    "mock"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "succeeded",
+        "failed"
+      ],
+      "description": "模块本次职责完成后的成功或失败状态；Runner 在整个训练结束或失败后返回，不用于向 Scheduler 持续回传训练检查点。"
+    },
+    "payload": {
+      "type": "object",
+      "description": "模块产生的业务结果；失败时可以为空对象或保留已产生的部分结果，是否可继续使用由调度规则决定。",
+      "additionalProperties": true
+    },
+    "events": {
+      "type": "array",
+      "description": "本次调用产生的事件，无事件时为空数组；事件含义由相应模块约定。",
+      "items": {
+        "type": "string",
+        "description": "事件标识。"
+      }
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "成功时为 null；失败时必须提供非空错误说明。"
+    },
+    "mock": {
+      "type": "boolean",
+      "description": "是否为模拟执行结果，供追踪和报告区分模拟数据与真实执行结果。"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "succeeded"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "error": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "error": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  ]
+}
