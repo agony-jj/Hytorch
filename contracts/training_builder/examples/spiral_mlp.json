@@ -1,0 +1,89 @@
+{
+  "dataset": {
+    "source": {
+      "type": "Spiral",
+      "params": {}
+    },
+    "validation_fraction": 0.2,
+    "num_classes": 3
+  },
+  "transforms": {
+    "train": [],
+    "eval": [],
+    "batch_augmentation": null
+  },
+  "dataloader": {
+    "train": {
+      "batch_size": 32,
+      "shuffle": true,
+      "num_workers": 0,
+      "prefetch_factor": 2
+    },
+    "eval": {
+      "batch_size": 64,
+      "shuffle": false,
+      "num_workers": 0,
+      "prefetch_factor": 2
+    }
+  },
+  "model": {
+    "type": "named",
+    "name": "MLP",
+    "params": {
+      "fc_output_sizes": [
+        16,
+        3
+      ],
+      "activation": "relu"
+    }
+  },
+  "loss": {
+    "type": "softmax_cross_entropy",
+    "params": {},
+    "regularization": null
+  },
+  "optimizer": {
+    "algorithm": {
+      "type": "Adam",
+      "params": {
+        "alpha": 0.001
+      }
+    },
+    "hooks": []
+  },
+  "runtime": {
+    "device": "cpu",
+    "precision": "float32",
+    "seed": 42,
+    "distributed_config": {
+      "mode": "single"
+    }
+  },
+  "training": {
+    "epochs": 2,
+    "test_after_fit": true,
+    "early_stopping": null
+  },
+  "outputs": {
+    "metrics": [
+      {
+        "type": "accuracy",
+        "params": {}
+      }
+    ],
+    "visualization": [
+      "loss_epoch",
+      "accuracy_epoch"
+    ],
+    "artifacts": {
+      "root_dir": "runs",
+      "log_batches": false,
+      "checkpoint": {
+        "monitor": "val_loss",
+        "mode": "min",
+        "every": 1,
+        "save_best_only": true
+      }
+    }
+  }
+}

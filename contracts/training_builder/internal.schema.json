@@ -1,0 +1,2742 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Training Builder 内部完整训练配置 v1",
+  "description": "供加载器消费的已解析配置。九部分在构建阶段完成校验。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "dataset": {
+      "description": "从 Benchmark 的定位信息解析到受支持的 Dataset",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "数据集来源与构造参数",
+          "oneOf": [
+            {
+              "description": "Spiral 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "Spiral",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {}
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            },
+            {
+              "description": "MNIST 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "MNIST",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {}
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            },
+            {
+              "description": "FashionMNIST 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "FashionMNIST",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data_dir": {
+                      "description": "框架支持的本地数据目录",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "data_dir"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            },
+            {
+              "description": "SVHN 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "SVHN",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data_dir": {
+                      "description": "框架支持的本地数据目录",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "data_dir"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            },
+            {
+              "description": "EMNIST 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "EMNIST",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data_dir": {
+                      "description": "框架支持的本地数据目录",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "data_dir"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            }
+          ]
+        },
+        "validation_fraction": {
+          "description": "从官方训练集留出的验证比例；0 表示关闭",
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 1
+        },
+        "num_classes": {
+          "description": "分类任务类别总数",
+          "type": "integer",
+          "minimum": 2
+        }
+      },
+      "required": [
+        "source",
+        "validation_fraction",
+        "num_classes"
+      ]
+    },
+    "transforms": {
+      "description": "按 split 显式替换 Dataset.transform",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "train": {
+          "description": "按顺序执行训练样本处理",
+          "type": "array",
+          "items": {
+            "description": "训练步骤",
+            "oneOf": [
+              {
+                "description": "确定性变换",
+                "$ref": "#/$defs/preprocess"
+              },
+              {
+                "description": "随机变换",
+                "$ref": "#/$defs/augmentation"
+              }
+            ]
+          },
+          "minItems": 0
+        },
+        "eval": {
+          "description": "验证与测试共用的确定性处理",
+          "type": "array",
+          "items": {
+            "description": "确定性变换",
+            "$ref": "#/$defs/preprocess"
+          },
+          "minItems": 0
+        },
+        "batch_augmentation": {
+          "description": "仅在训练组批后执行，null 为关闭",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "description": "MixUp 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "MixUp",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "alpha": {
+                      "description": "Beta 分布参数",
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            },
+            {
+              "description": "CutMix 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "CutMix",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "alpha": {
+                      "description": "Beta 分布参数",
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "channel_axis": {
+                      "description": "通道轴",
+                      "enum": [
+                        1,
+                        -3,
+                        -1,
+                        3
+                      ]
+                    }
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "train",
+        "eval",
+        "batch_augmentation"
+      ]
+    },
+    "dataloader": {
+      "description": "分别构建训练与评估加载器",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "train": {
+          "description": "训练加载器",
+          "$ref": "#/$defs/loader"
+        },
+        "eval": {
+          "description": "验证与测试加载器",
+          "$ref": "#/$defs/loader"
+        }
+      },
+      "required": [
+        "train",
+        "eval"
+      ]
+    },
+    "model": {
+      "description": "模型构建方式",
+      "oneOf": [
+        {
+          "description": "顺序网络",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "构建方式",
+              "enum": [
+                "sequential"
+              ]
+            },
+            "layers": {
+              "description": "前向传播顺序",
+              "type": "array",
+              "items": {
+                "description": "层规格",
+                "$ref": "#/$defs/layer"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "type",
+            "layers"
+          ]
+        },
+        {
+          "description": "预定义模型 MLP",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "构建方式",
+              "enum": [
+                "named"
+              ]
+            },
+            "name": {
+              "description": "模型标识",
+              "enum": [
+                "MLP"
+              ]
+            },
+            "params": {
+              "description": "构造参数",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "fc_output_sizes": {
+                  "description": "隐层及输出层宽度",
+                  "type": "array",
+                  "items": {
+                    "description": "层宽",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "minItems": 1
+                },
+                "activation": {
+                  "description": "映射为 functions 中的激活函数",
+                  "enum": [
+                    "relu",
+                    "sigmoid_simple"
+                  ]
+                }
+              },
+              "required": [
+                "fc_output_sizes"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "params"
+          ]
+        },
+        {
+          "description": "预定义模型 ResNet50",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "构建方式",
+              "enum": [
+                "named"
+              ]
+            },
+            "name": {
+              "description": "模型标识",
+              "enum": [
+                "ResNet50"
+              ]
+            },
+            "params": {
+              "description": "构造参数",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "pretrained": { "description": "使用框架自带预训练参数", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "params"
+          ]
+        },
+        {
+          "description": "预定义模型 ResNet101",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "构建方式",
+              "enum": [
+                "named"
+              ]
+            },
+            "name": {
+              "description": "模型标识",
+              "enum": [
+                "ResNet101"
+              ]
+            },
+            "params": {
+              "description": "构造参数",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "pretrained": { "description": "使用框架自带预训练参数", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "params"
+          ]
+        },
+        {
+          "description": "预定义模型 ResNet152",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "构建方式",
+              "enum": [
+                "named"
+              ]
+            },
+            "name": {
+              "description": "模型标识",
+              "enum": [
+                "ResNet152"
+              ]
+            },
+            "params": {
+              "description": "构造参数",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "pretrained": { "description": "使用框架自带预训练参数", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "params"
+          ]
+        },
+        {
+          "description": "预定义模型 VGG16",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "构建方式",
+              "enum": [
+                "named"
+              ]
+            },
+            "name": {
+              "description": "模型标识",
+              "enum": [
+                "VGG16"
+              ]
+            },
+            "params": {
+              "description": "构造参数",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "pretrained": { "description": "使用框架自带预训练参数", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "params"
+          ]
+        },
+        {
+          "description": "预定义模型 SqueezeNet",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "构建方式",
+              "enum": [
+                "named"
+              ]
+            },
+            "name": {
+              "description": "模型标识",
+              "enum": [
+                "SqueezeNet"
+              ]
+            },
+            "params": {
+              "description": "构造参数",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "pretrained": { "description": "使用框架自带预训练参数", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "params"
+          ]
+        },
+        {
+          "description": "预定义模型 alexnet",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "构建方式",
+              "enum": [
+                "named"
+              ]
+            },
+            "name": {
+              "description": "模型标识",
+              "enum": [
+                "alexnet"
+              ]
+            },
+            "params": {
+              "description": "构造参数",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "num_classes": {
+                  "description": "输出类别数",
+                  "type": "integer",
+                  "minimum": 2
+                },
+                "weights": {
+                  "description": "已转换的本地权重路径",
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "description": "路径",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  ]
+                },
+                "freeze_features": { "description": "冻结特征层", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "params"
+          ]
+        },
+        {
+          "description": "预定义模型 vgg11",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "构建方式",
+              "enum": [
+                "named"
+              ]
+            },
+            "name": {
+              "description": "模型标识",
+              "enum": [
+                "vgg11"
+              ]
+            },
+            "params": {
+              "description": "构造参数",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "num_classes": {
+                  "description": "输出类别数",
+                  "type": "integer",
+                  "minimum": 2
+                },
+                "weights": {
+                  "description": "已转换的本地权重路径",
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "description": "路径",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  ]
+                },
+                "freeze_features": { "description": "冻结特征层", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "params"
+          ]
+        },
+        {
+          "description": "预定义模型 vgg16",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "构建方式",
+              "enum": [
+                "named"
+              ]
+            },
+            "name": {
+              "description": "模型标识",
+              "enum": [
+                "vgg16"
+              ]
+            },
+            "params": {
+              "description": "构造参数",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "num_classes": {
+                  "description": "输出类别数",
+                  "type": "integer",
+                  "minimum": 2
+                },
+                "weights": {
+                  "description": "已转换的本地权重路径",
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "description": "路径",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  ]
+                },
+                "freeze_features": { "description": "冻结特征层", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "params"
+          ]
+        }
+      ]
+    },
+    "loss": {
+      "description": "基础损失及显式惩罚项",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "hytorch.functions 中的损失函数",
+          "enum": [
+            "softmax_cross_entropy",
+            "softmax_cross_entropy_soft_label",
+            "mean_square_error",
+            "sigmoid_cross_entropy",
+            "binary_cross_entropy"
+          ]
+        },
+        "params": {
+          "description": "本版支持的基础损失无额外参数",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "regularization": {
+          "description": "显式参数惩罚；需要 Builder 损失包装器",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "description": "显式惩罚",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "description": "惩罚形式",
+                  "enum": [
+                    "l1",
+                    "l2"
+                  ]
+                },
+                "coefficient": {
+                  "description": "乘在惩罚项前的系数",
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "type",
+                "coefficient"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "params",
+        "regularization"
+      ]
+    },
+    "optimizer": {
+      "description": "优化器和有序钩子",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "description": "按构造器名称绑定参数",
+          "oneOf": [
+            {
+              "description": "SGD 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "SGD",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "lr": {
+                      "description": "学习率",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "backend": {
+                      "description": "SGD 后端",
+                      "enum": [
+                        "legacy",
+                        "native"
+                      ]
+                    }
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            },
+            {
+              "description": "MomentumSGD 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "MomentumSGD",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "lr": {
+                      "description": "学习率",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "momentum": {
+                      "description": "动量系数",
+                      "type": "number",
+                      "minimum": 0,
+                      "exclusiveMaximum": 1
+                    }
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            },
+            {
+              "description": "AdaGrad 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "AdaGrad",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "lr": {
+                      "description": "学习率",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "eps": {
+                      "description": "稳定项",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            },
+            {
+              "description": "AdaDelta 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "AdaDelta",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "rho": {
+                      "description": "梯度统计衰减",
+                      "type": "number",
+                      "minimum": 0,
+                      "exclusiveMaximum": 1
+                    },
+                    "eps": {
+                      "description": "稳定项",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            },
+            {
+              "description": "Adam 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "Adam",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "alpha": {
+                      "description": "学习率",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "beta1": {
+                      "description": "一阶动量系数",
+                      "type": "number",
+                      "minimum": 0,
+                      "exclusiveMaximum": 1
+                    },
+                    "beta2": {
+                      "description": "二阶动量系数",
+                      "type": "number",
+                      "minimum": 0,
+                      "exclusiveMaximum": 1
+                    },
+                    "eps": {
+                      "description": "数值稳定项",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            },
+            {
+              "description": "AdamW 组件",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "AdamW",
+                  "description": "注册组件名称"
+                },
+                "params": {
+                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "lr": {
+                      "description": "学习率",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "beta1": {
+                      "description": "一阶动量系数",
+                      "type": "number",
+                      "minimum": 0,
+                      "exclusiveMaximum": 1
+                    },
+                    "beta2": {
+                      "description": "二阶动量系数",
+                      "type": "number",
+                      "minimum": 0,
+                      "exclusiveMaximum": 1
+                    },
+                    "eps": {
+                      "description": "数值稳定项",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "weight_decay": {
+                      "description": "解耦权重衰减系数",
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "params"
+              ]
+            }
+          ]
+        },
+        "hooks": {
+          "description": "依次调用 optimizer.add_hook",
+          "type": "array",
+          "items": {
+            "description": "优化钩子",
+            "oneOf": [
+              {
+                "description": "WeightDecay 组件",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "WeightDecay",
+                    "description": "注册组件名称"
+                  },
+                  "params": {
+                    "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "rate": {
+                        "description": "衰减系数",
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "rate"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "params"
+                ]
+              },
+              {
+                "description": "ClipGrad 组件",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "ClipGrad",
+                    "description": "注册组件名称"
+                  },
+                  "params": {
+                    "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "max_norm": {
+                        "description": "范数上限",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "required": [
+                      "max_norm"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "params"
+                ]
+              }
+            ]
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "algorithm",
+        "hooks"
+      ]
+    },
+    "runtime": {
+      "description": "设备和可复现设置",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "device": {
+          "description": "CPU 或 CUDA",
+          "enum": [
+            "cpu",
+            "cuda"
+          ]
+        },
+        "precision": {
+          "description": "初版模型计算精度",
+          "enum": [
+            "float32"
+          ]
+        },
+        "seed": {
+          "description": "实验随机种子",
+          "type": "integer",
+          "minimum": 0
+        },
+        "distributed_config": {
+          "description": "单进程或 PS Agent 已校验的配置",
+          "oneOf": [
+            {
+              "description": "单进程",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "description": "运行方式",
+                  "enum": [
+                    "single"
+                  ]
+                }
+              },
+              "required": [
+                "mode"
+              ]
+            },
+            {
+              "$ref": "../ps_training/output.schema.json#/properties/payload/properties/distributed_config"
+            }
+          ]
+        }
+      },
+      "required": [
+        "device",
+        "precision",
+        "seed",
+        "distributed_config"
+      ]
+    },
+    "training": {
+      "description": "训练、验证和测试控制",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "epochs": {
+          "description": "最多训练轮数",
+          "type": "integer",
+          "minimum": 1
+        },
+        "test_after_fit": { "description": "训练后使用官方测试集评价当前权重", "type": "boolean" },
+        "early_stopping": {
+          "description": "可选早停回调",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "description": "EarlyStoppingCallback",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "monitor": {
+                  "description": "监控日志键",
+                  "enum": [
+                    "loss",
+                    "val_loss",
+                    "accuracy",
+                    "val_accuracy"
+                  ]
+                },
+                "mode": {
+                  "description": "最佳值方向",
+                  "enum": [
+                    "min",
+                    "max"
+                  ]
+                },
+                "patience": {
+                  "description": "可容忍轮数",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "min_delta": {
+                  "description": "最小改善量",
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "monitor",
+                "mode",
+                "patience",
+                "min_delta"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "epochs",
+        "test_after_fit",
+        "early_stopping"
+      ]
+    },
+    "outputs": {
+      "description": "评价、绘图与运行产物",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "metrics": {
+          "description": "按 Benchmark 选择；loss 由 Trainer 自动记录",
+          "type": "array",
+          "items": {
+            "description": "指标",
+            "oneOf": [
+              {
+                "description": "accuracy 组件",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "accuracy",
+                    "description": "注册组件名称"
+                  },
+                  "params": {
+                    "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {}
+                  }
+                },
+                "required": [
+                  "type",
+                  "params"
+                ]
+              },
+              {
+                "description": "top_k_accuracy 组件",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "top_k_accuracy",
+                    "description": "注册组件名称"
+                  },
+                  "params": {
+                    "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "k": {
+                        "description": "Top-k 的 k",
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "k"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "params"
+                ]
+              },
+              {
+                "description": "precision_recall_f1 组件",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "precision_recall_f1",
+                    "description": "注册组件名称"
+                  },
+                  "params": {
+                    "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "average": {
+                        "description": "平均方式",
+                        "enum": [
+                          "macro",
+                          "micro",
+                          "weighted"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "average"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "params"
+                ]
+              }
+            ]
+          },
+          "minItems": 0
+        },
+        "visualization": {
+          "description": "按 epoch 展示训练及可用的验证曲线",
+          "type": "array",
+          "items": {
+            "description": "曲线",
+            "enum": [
+              "loss_epoch",
+              "accuracy_epoch"
+            ]
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "artifacts": {
+          "description": "记录器和权重输出",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "root_dir": {
+              "description": "MetricRecorder 的根目录，每次运行独立 run_id",
+              "type": "string",
+              "minLength": 1
+            },
+            "log_batches": { "description": "额外保存每个训练 batch 的指标", "type": "boolean" },
+            "checkpoint": {
+              "description": "可选权重保存策略",
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "description": "CheckpointCallback",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "monitor": {
+                      "description": "监控日志键",
+                      "enum": [
+                        "loss",
+                        "val_loss",
+                        "accuracy",
+                        "val_accuracy"
+                      ]
+                    },
+                    "mode": {
+                      "description": "最佳值方向",
+                      "enum": [
+                        "min",
+                        "max"
+                      ]
+                    },
+                    "every": {
+                      "description": "保存间隔轮数",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "save_best_only": { "description": "仅保存最佳权重", "type": "boolean" }
+                  },
+                  "required": [
+                    "monitor",
+                    "mode",
+                    "every",
+                    "save_best_only"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "root_dir",
+            "log_batches",
+            "checkpoint"
+          ]
+        }
+      },
+      "required": [
+        "metrics",
+        "visualization",
+        "artifacts"
+      ]
+    }
+  },
+  "required": [
+    "dataset",
+    "transforms",
+    "dataloader",
+    "model",
+    "loss",
+    "optimizer",
+    "runtime",
+    "training",
+    "outputs"
+  ],
+  "$defs": {
+    "preprocess": {
+      "description": "有序样本预处理步骤",
+      "oneOf": [
+        {
+          "description": "ToArray 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "ToArray",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dtype": {
+                  "description": "NumPy 数组类型",
+                  "enum": [
+                    "float32",
+                    "float64",
+                    "uint8"
+                  ]
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "ToPIL 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "ToPIL",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "Convert 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Convert",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "description": "PIL 通道模式",
+                  "enum": [
+                    "L",
+                    "RGB"
+                  ]
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "Resize 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Resize",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "size": {
+                  "description": "目标尺寸",
+                  "oneOf": [
+                    {
+                      "description": "目标尺寸",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "description": "目标尺寸",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "size"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "CenterCrop 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "CenterCrop",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "size": {
+                  "description": "裁剪尺寸",
+                  "oneOf": [
+                    {
+                      "description": "裁剪尺寸",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "description": "裁剪尺寸",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "size"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "Normalize 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Normalize",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mean": {
+                  "description": "均值",
+                  "oneOf": [
+                    { "description": "均值", "type": "number" },
+                    {
+                      "description": "均值",
+                      "type": "array",
+                      "items": { "description": "通道值", "type": "number" },
+                      "minItems": 1
+                    }
+                  ]
+                },
+                "std": {
+                  "description": "尺度",
+                  "oneOf": [
+                    {
+                      "description": "标量尺度",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    {
+                      "description": "各通道尺度",
+                      "type": "array",
+                      "items": {
+                        "description": "通道尺度",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "minItems": 1
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "Standardize 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Standardize",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mean": {
+                  "description": "均值",
+                  "oneOf": [
+                    { "description": "均值", "type": "number" },
+                    {
+                      "description": "均值",
+                      "type": "array",
+                      "items": { "description": "通道值", "type": "number" },
+                      "minItems": 1
+                    }
+                  ]
+                },
+                "std": {
+                  "description": "尺度",
+                  "oneOf": [
+                    {
+                      "description": "标量尺度",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    {
+                      "description": "各通道尺度",
+                      "type": "array",
+                      "items": {
+                        "description": "通道尺度",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "minItems": 1
+                    }
+                  ]
+                },
+                "eps": {
+                  "description": "数值稳定项",
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "mean",
+                "std"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "Flatten 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Flatten",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "AsType 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "AsType",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dtype": {
+                  "description": "NumPy 数组类型",
+                  "enum": [
+                    "float32",
+                    "float64",
+                    "uint8"
+                  ]
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "ToInt 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "ToInt",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dtype": {
+                  "description": "整数类型",
+                  "enum": [
+                    "int32",
+                    "int64"
+                  ]
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "Pad 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Pad",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "size": {
+                  "description": "空间填充量",
+                  "oneOf": [
+                    {
+                      "description": "空间填充量",
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "description": "空间填充量",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                },
+                "fill": { "description": "填充值", "type": "number" }
+              },
+              "required": [
+                "size"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        }
+      ]
+    },
+    "augmentation": {
+      "description": "随机样本增强",
+      "oneOf": [
+        {
+          "description": "RandomHorizontalFlip 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "RandomHorizontalFlip",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "p": {
+                  "description": "执行概率",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "RandomVerticalFlip 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "RandomVerticalFlip",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "p": {
+                  "description": "执行概率",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "RandomRotate90 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "RandomRotate90",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "p": {
+                  "description": "执行概率",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "RandomCrop 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "RandomCrop",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "size": {
+                  "description": "裁剪尺寸",
+                  "oneOf": [
+                    {
+                      "description": "裁剪尺寸",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "description": "裁剪尺寸",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "size"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "RandomShift 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "RandomShift",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "shift": {
+                  "description": "最大水平、垂直位移",
+                  "type": "array",
+                  "items": {
+                    "description": "维度值",
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "RandomBrightness 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "RandomBrightness",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "delta": {
+                  "description": "扰动幅度",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "clip": { "description": "裁剪输出范围", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "RandomContrast 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "RandomContrast",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "delta": {
+                  "description": "扰动幅度",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "clip": { "description": "裁剪输出范围", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "ColorJitter 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "ColorJitter",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "brightness": {
+                  "description": "亮度幅度",
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                },
+                "contrast": {
+                  "description": "对比度幅度",
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                },
+                "saturation": {
+                  "description": "饱和度幅度",
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                },
+                "clip": { "description": "裁剪输出范围", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "RandomGaussianNoise 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "RandomGaussianNoise",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sigma": {
+                  "description": "噪声标准差",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "clip": { "description": "裁剪输出范围", "type": "boolean" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "RandomErasing 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "RandomErasing",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "erase_prob": {
+                  "description": "擦除概率",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "area_ratio": {
+                  "description": "擦除面积比例区间",
+                  "type": "array",
+                  "items": {
+                    "description": "比例",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "min_aspect": {
+                  "description": "最小宽高比",
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "value": { "description": "填充值", "type": "number" }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        }
+      ]
+    },
+    "layer": {
+      "description": "Sequential 中的层或单输入函数",
+      "oneOf": [
+        {
+          "description": "Linear 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Linear",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "out_size": {
+                  "description": "输出特征数",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "in_size": {
+                  "description": "输入特征数，省略时延迟推断",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "nobias": { "description": "禁用偏置", "type": "boolean" }
+              },
+              "required": [
+                "out_size"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "Conv2d 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Conv2d",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "out_channels": {
+                  "description": "输出通道",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "in_channels": {
+                  "description": "输入通道",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "kernel_size": {
+                  "description": "卷积核",
+                  "oneOf": [
+                    {
+                      "description": "卷积核",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "description": "卷积核",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                },
+                "stride": {
+                  "description": "步长",
+                  "oneOf": [
+                    {
+                      "description": "步长",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "description": "步长",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                },
+                "pad": {
+                  "description": "填充",
+                  "oneOf": [
+                    {
+                      "description": "填充",
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "description": "填充",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                },
+                "nobias": { "description": "禁用偏置", "type": "boolean" }
+              },
+              "required": [
+                "out_channels",
+                "kernel_size"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "BatchNorm 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "BatchNorm",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "BatchNorm2d 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "BatchNorm2d",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "out_channels": {
+                  "description": "通道数",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "eps": {
+                  "description": "稳定项",
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "momentum": {
+                  "description": "动量",
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                }
+              },
+              "required": [
+                "out_channels"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "Dropout 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Dropout",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "p": {
+                  "description": "丢弃概率",
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                },
+                "seed": {
+                  "description": "可选随机种子",
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "Dropout2d 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Dropout2d",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "p": {
+                  "description": "丢弃概率",
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                },
+                "seed": {
+                  "description": "可选随机种子",
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "relu 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "relu",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "flatten 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "flatten",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {}
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "pooling 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "pooling",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kernel_size": {
+                  "description": "池化窗口",
+                  "oneOf": [
+                    {
+                      "description": "池化窗口",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "description": "池化窗口",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                },
+                "stride": {
+                  "description": "池化步长",
+                  "oneOf": [
+                    {
+                      "description": "池化步长",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "description": "池化步长",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                },
+                "pad": {
+                  "description": "填充",
+                  "oneOf": [
+                    {
+                      "description": "填充",
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "description": "填充",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "kernel_size"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        },
+        {
+          "description": "average_pooling 组件",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "average_pooling",
+              "description": "注册组件名称"
+            },
+            "params": {
+              "description": "传给该组件的参数；省略可选键时使用框架默认值",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kernel_size": {
+                  "description": "池化窗口",
+                  "oneOf": [
+                    {
+                      "description": "池化窗口",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "description": "池化窗口",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                },
+                "stride": {
+                  "description": "池化步长",
+                  "oneOf": [
+                    {
+                      "description": "池化步长",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    {
+                      "description": "池化步长",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                },
+                "pad": {
+                  "description": "填充",
+                  "oneOf": [
+                    {
+                      "description": "填充",
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "description": "填充",
+                      "type": "array",
+                      "items": {
+                        "description": "维度值",
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "kernel_size"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "params"
+          ]
+        }
+      ]
+    },
+    "loader": {
+      "description": "一个 split 的加载方式",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "batch_size": {
+          "description": "批大小；train 为全局批大小",
+          "type": "integer",
+          "minimum": 1
+        },
+        "shuffle": { "description": "打乱样本", "type": "boolean" },
+        "num_workers": {
+          "description": "加载线程数；0 为同步",
+          "type": "integer",
+          "minimum": 0
+        },
+        "prefetch_factor": {
+          "description": "异步模式的预取系数",
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "batch_size",
+        "shuffle",
+        "num_workers",
+        "prefetch_factor"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "runtime": {
+            "properties": {
+              "distributed_config": {
+                "properties": {
+                  "mode": {
+                    "const": "ps"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime": {
+            "properties": {
+              "device": {
+                "const": "cuda"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "transforms": {
+            "properties": {
+              "batch_augmentation": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "loss": {
+            "properties": {
+              "type": {
+                "const": "softmax_cross_entropy_soft_label"
+              }
+            }
+          },
+          "runtime": {
+            "properties": {
+              "device": {
+                "const": "cpu"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outputs": {
+            "properties": {
+              "visualization": {
+                "contains": {
+                  "const": "accuracy_epoch"
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "outputs": {
+            "properties": {
+              "metrics": {
+                "contains": {
+                  "properties": {
+                    "type": {
+                      "const": "accuracy"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

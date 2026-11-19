@@ -68,8 +68,10 @@ class ModuleMocks:
     @agent("benchmark", CONTEXT)
     def benchmark(self, ctx):
         return dict(task=dict(type="image_classification", description=ctx["module_context"]),
-                    dataset={"name": "MNIST"}, metrics=[{"name": "accuracy"}],
-                    visualization=[{"name": "loss_curve"}],
+                    dataset={"source": {"type": "MNIST", "params": {}},
+                             "validation_fraction": 0.1, "num_classes": 10},
+                    metrics=[{"name": "accuracy"}],
+                    visualization=[{"name": "loss_curve"}, {"name": "accuracy_curve"}],
                     selection_reason={"dataset": "固定手写数字分类 mock 场景"})
 
     @agent("training_builder", CONTEXT)

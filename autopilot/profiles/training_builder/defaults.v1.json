@@ -1,0 +1,46 @@
+{
+  "version": "1.0",
+  "scope": "分类训练字段级起始值。仅在缺项且允许采用默认配置时使用。点路径指向内部 schema；条件表键是匹配条件。",
+  "precedence": "用户明确要求和上游已确定配置优先；如二者冲突或当前能力无法满足要求，返回待确认项。无匹配规则时保留缺项。",
+  "never_default": ["task.type", "dataset.source", "dataset.num_classes", "model"],
+  "fixed": {
+    "runtime.device": "cuda",
+    "runtime.precision": "float32",
+    "runtime.distributed_config": {"mode": "single"},
+    "runtime.seed": 42,
+    "dataloader.train": {"batch_size": 64, "shuffle": true, "num_workers": 0, "prefetch_factor": 2},
+    "dataloader.eval": {"batch_size": 64, "shuffle": false, "num_workers": 0, "prefetch_factor": 2},
+    "training.epochs": 10,
+    "training.test_after_fit": true,
+    "training.early_stopping": null,
+    "transforms.batch_augmentation": null,
+    "optimizer.algorithm.type": "SGD",
+    "optimizer.hooks": [],
+    "loss.params": {},
+    "loss.regularization": null,
+    "outputs.artifacts": {"root_dir": "runs", "log_batches": false, "checkpoint": null}
+  },
+  "benchmark_fallbacks": {
+    "description": "由 Benchmark 确认后传入 Builder。双曲线要求验证划分；accuracy_epoch 另要求 accuracy 指标。",
+    "classification_metrics": [{"type": "accuracy", "params": {}}],
+    "paired_curves_with_accuracy": ["loss_epoch", "accuracy_epoch"],
+    "paired_curves_without_accuracy": ["loss_epoch"],
+    "without_validation": []
+  },
+  "sample_processing": {
+    "description": "按数据输入类型给训练和评估分别复制基础处理。扁平模型接收图像时追加 Flatten。模型库指定分辨率、通道或预训练归一化时须另行匹配。",
+    "vector_float": [],
+    "image_uint8": [{"type": "ToArray", "params": {"dtype": "float32"}}, {"type": "Normalize", "params": {"mean": 0, "std": 255}}]
+  },
+  "classification_loss": {
+    "description": "适用于单标签分类且模型输出 logits。按训练目标编码匹配。",
+    "class_index": "softmax_cross_entropy",
+    "mixed_class_probabilities": "softmax_cross_entropy_soft_label"
+  },
+  "optimizer_params_by_family": {
+    "description": "按模型族和已选优化器补参数。数值是实验起点。其他已注册优化器省略可选参数时使用 Hytorch 构造器默认值。",
+    "mlp": {"SGD": {"lr": 0.01}, "Adam": {"alpha": 0.001}, "AdamW": {"lr": 0.001}},
+    "cnn": {"SGD": {"lr": 0.01}, "Adam": {"alpha": 0.001}, "AdamW": {"lr": 0.001}}
+  },
+  "merge_notes": ["对象按叶子字段补缺，显式 null 和空列表保留。", "默认 CUDA 设备不可用时提示确认 CPU。", "数据划分沿用 Benchmark；缺少验证比例时需确认划分方案。"]
+}
