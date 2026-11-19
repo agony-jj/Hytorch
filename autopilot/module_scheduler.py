@@ -5,7 +5,7 @@ from .module_mocks import ModuleMocks, result
 from .workflow import SchedulerError, build_graph
 
 
-def execute(master, mocks: ModuleMocks):
+def execute(master, mocks: ModuleMocks, *, runner=None):
     build_graph(master)  # Validate the Master result and preparation dependencies.
     modules = master["modules"]
     run_id = uuid4().hex
@@ -48,7 +48,8 @@ def execute(master, mocks: ModuleMocks):
             if modules["transfer_learning"]["activation"] == "on":
                 calls.append(dict(node_id="transfer_learning", status="skipped"))
             controls = {name:modules[name] for name in ("gpu_monitor", "operator_optimization")}
-            invoke("training_runner", mocks.run, program, dict(run_id=run_id, **controls))
+            run = mocks.run if runner is None else runner.run
+            invoke("training_runner", run, program, dict(run_id=run_id, **controls))
     elif not failure and any(modules[name]["activation"] != "off" for name in ("gpu_monitor","operator_optimization")):
         failure = "训练内监控或优化需要可执行训练程序"
 

@@ -1,0 +1,25 @@
+{
+  "run_id": "builder-config-example",
+  "shared_context": {
+    "raw_input": "用 CNN 做手写数字识别，加 Dropout，CPU 训练 20 轮，允许默认设置。",
+    "summary": "CNN 手写数字识别实验"
+  },
+  "module_context": "使用 CNN 并加入 Dropout，CPU 训练 20 轮。",
+  "module_evidence": ["用 CNN", "加 Dropout", "CPU 训练 20 轮"],
+  "default_policy": "allowed",
+  "epoch": null,
+  "upstream": {
+    "benchmark": {
+      "task": {"type": "image_classification", "description": "手写数字识别"},
+      "dataset": {
+        "source": {"type": "MNIST", "params": {}},
+        "validation_fraction": 0.1
+      },
+      "metrics": [{"name": "accuracy"}],
+      "visualization": [{"name": "loss_curve"}, {"name": "accuracy_curve"}],
+      "selection_reason": {"dataset": "使用 MNIST 覆盖手写数字分类任务"}
+    }
+  },
+  "memory_summary": [],
+  "prior_trace": []
+}

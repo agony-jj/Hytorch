@@ -1,0 +1,149 @@
+{
+  "dataset": {
+    "source": {
+      "type": "MNIST",
+      "params": {}
+    },
+    "num_classes": 10,
+    "validation_fraction": 0.1
+  },
+  "transforms": {
+    "train": [
+      {
+        "type": "ToArray",
+        "params": {
+          "dtype": "float32"
+        }
+      },
+      {
+        "type": "Normalize",
+        "params": {
+          "mean": 0,
+          "std": 255
+        }
+      },
+      {
+        "type": "RandomShift",
+        "params": {
+          "shift": [
+            1,
+            1
+          ]
+        }
+      }
+    ],
+    "eval": [
+      {
+        "type": "ToArray",
+        "params": {
+          "dtype": "float32"
+        }
+      },
+      {
+        "type": "Normalize",
+        "params": {
+          "mean": 0,
+          "std": 255
+        }
+      }
+    ],
+    "batch_augmentation": null
+  },
+  "dataloader": {
+    "train": {
+      "batch_size": 32,
+      "shuffle": true,
+      "num_workers": 0,
+      "prefetch_factor": 2
+    },
+    "eval": {
+      "batch_size": 64,
+      "shuffle": false,
+      "num_workers": 0,
+      "prefetch_factor": 2
+    }
+  },
+  "model": {
+    "type": "sequential",
+    "layers": [
+      {
+        "type": "Conv2d",
+        "params": {
+          "out_channels": 4,
+          "kernel_size": 3,
+          "pad": 1
+        }
+      },
+      {
+        "type": "relu",
+        "params": {}
+      },
+      {
+        "type": "pooling",
+        "params": {
+          "kernel_size": 2,
+          "stride": 2
+        }
+      },
+      {
+        "type": "flatten",
+        "params": {}
+      },
+      {
+        "type": "Linear",
+        "params": {
+          "out_size": 10
+        }
+      }
+    ]
+  },
+  "loss": {
+    "type": "softmax_cross_entropy",
+    "params": {},
+    "regularization": null
+  },
+  "optimizer": {
+    "algorithm": {
+      "type": "Adam",
+      "params": {
+        "alpha": 0.001
+      }
+    },
+    "hooks": []
+  },
+  "runtime": {
+    "device": "cpu",
+    "precision": "float32",
+    "seed": 42,
+    "distributed_config": {
+      "mode": "single"
+    }
+  },
+  "training": {
+    "epochs": 2,
+    "test_after_fit": true,
+    "early_stopping": null
+  },
+  "outputs": {
+    "metrics": [
+      {
+        "type": "accuracy",
+        "params": {}
+      }
+    ],
+    "visualization": [
+      "loss_epoch",
+      "accuracy_epoch"
+    ],
+    "artifacts": {
+      "root_dir": "runs",
+      "log_batches": false,
+      "checkpoint": {
+        "monitor": "val_loss",
+        "mode": "min",
+        "every": 1,
+        "save_best_only": true
+      }
+    }
+  }
+}

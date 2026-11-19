@@ -95,3 +95,15 @@
 ```
 
 默认 CLI 通过 module_scheduler 调用 Runner 一次。旧的阶段模拟入口保留检查点驱动流程。
+
+## 单进程实现
+
+`TrainingRunner.run` 接收 Builder 装配后的程序，调用 Hytorch Trainer 执行训练和验证。训练计划启用测试时，使用训练结束时的模型权重评价测试集，并记录 `test_*` 指标。Runner 汇总实际完成轮数、最后一轮指标及已保存产物。训练失败时仍返回已完成轮次的指标、产物和失败原因。早停属于正常完成。
+
+Scheduler 可通过 `execute(master, modules, runner=TrainingRunner())` 接上真实 Runner，此时模块的构建阶段应返回真实 `TrainingProgram`。GPU 监控与算子优化目前由模拟流程覆盖，真实 Runner 遇到启用请求会报告未接入。
+
+从仓库根目录运行如下命令，可执行 CPU 训练并查看返回的 AgentResult。
+
+```powershell
+python -m autopilot.training_builder.train --config contracts/training_builder/examples/spiral_mlp.json
+```
