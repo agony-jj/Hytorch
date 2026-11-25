@@ -1,0 +1,44 @@
+{
+  "run_id": "benchmark-builder-example",
+  "shared_context": {
+    "raw_input": "用 MLP 做手写数字识别，CPU 训练 2 轮。报告准确率、Top-3 准确率和宏平均 F1，画 loss 曲线和 accuracy 曲线，允许默认设置。",
+    "summary": "在 CPU 上训练手写数字分类 MLP，报告分类指标和训练、验证曲线。"
+  },
+  "module_context": "使用 MLP，在 CPU 上训练 2 轮。",
+  "module_evidence": ["用 MLP", "CPU 训练 2 轮"],
+  "default_policy": "allowed",
+  "epoch": null,
+  "upstream": {
+    "benchmark": {
+      "task": {
+        "type": "image_classification",
+        "description": "手写数字识别"
+      },
+      "dataset": {
+        "source": {
+          "type": "MNIST",
+          "params": {}
+        },
+        "validation_fraction": 0.1,
+        "num_classes": 10
+      },
+      "metrics": [
+        {"type": "accuracy", "params": {}},
+        {"type": "top_k_accuracy", "params": {"k": 3}},
+        {"type": "precision_recall_f1", "params": {"average": "macro"}}
+      ],
+      "visualization": [
+        {"type": "loss_epoch"},
+        {"type": "accuracy_epoch"}
+      ],
+      "selection_reason": {
+        "task": "用户要求识别手写数字，对应单标签图像分类。",
+        "dataset": "MNIST 匹配手写数字识别任务。用户允许默认设置，从官方训练集留出 10% 作验证，保留官方测试集供最终评价。",
+        "metrics": "保留用户指定的准确率、Top-3 准确率和宏平均 F1。当前 F1 组件同时计算宏平均 precision 和 recall。",
+        "visualization": "按用户要求输出训练和验证的 loss 与 accuracy 曲线。已有验证集和 accuracy 配置。"
+      }
+    }
+  },
+  "memory_summary": [],
+  "prior_trace": []
+}
