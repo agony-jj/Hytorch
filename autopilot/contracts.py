@@ -147,7 +147,23 @@ def validate_training_snapshot(raw: Any, previous_epoch: int, policy: RunPolicy)
 
 
 class ContractError(ValueError):
-    """A submodule returned an invalid result envelope."""
+    """An Autopilot value violates a shared contract."""
+
+
+def validate_benchmark_data_paths(dataset: dict, evidence: list[str]) -> None:
+    """Check that explicitly extracted dataset paths occur in the supplied evidence."""
+    source = dataset.get("source")
+    params = source.get("params") if isinstance(source, dict) else None
+    for section, key, field in (
+        (params, "data_dir", "dataset.source.params.data_dir"),
+        (dataset.get("split"), "path", "dataset.split.path"),
+    ):
+        if isinstance(section, dict) and key in section:
+            path = section[key]
+            if not isinstance(path, str) or not path.strip():
+                raise ContractError(f"{field} 缺少有效值，请提供非空字符串")
+            if not any(path.strip() in quote for quote in evidence):
+                raise ContractError(f"{field} 必须来自对应的原文依据")
 
 
 def normalize_agent_result(raw: Any) -> AgentResult:

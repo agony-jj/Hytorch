@@ -1,13 +1,25 @@
 """Dispatch completed module results; the Runner owns the training loop."""
+
+from __future__ import annotations
+
 from uuid import uuid4
 
+from .benchmark import run_benchmark, select_benchmark
+from .master import SemanticModel
 from .module_mocks import ModuleMocks, result
 from .workflow import SchedulerError, build_graph
 
 
-def execute(master, mocks: ModuleMocks, *, runner=None):
+def execute(
+    master, mocks: ModuleMocks, *, runner=None, benchmark_requirements: dict | None = None,
+    benchmark_model: SemanticModel | None = None,
+):
+    """Run the workflow, preferring the structured requirements from Master."""
     build_graph(master)  # Validate the Master result and preparation dependencies.
     modules = master["modules"]
+    requirements = modules["benchmark"].get("requirements", benchmark_requirements)
+    if requirements is None and benchmark_model is None and master["primary_intent"] == "benchmark":
+        requirements = {}  # A standalone request should report missing input rather than use the training mock.
     run_id = uuid4().hex
     calls, outputs = [], {}
     failure = None
@@ -19,10 +31,10 @@ def execute(master, mocks: ModuleMocks, *, runner=None):
                     default_policy=master["default_policy"], epoch=None, prior_trace=[], memory_summary=[],
                     upstream={d: outputs[d] for d in dependencies if d in outputs})
 
-    def invoke(name, fn, *args):
+    def invoke(name, fn, *args, **kwargs):
         nonlocal failure
         try:
-            response = fn(*args)
+            response = fn(*args, **kwargs)
         except Exception as exc:
             response = result({}, str(exc) or type(exc).__name__)
         call = dict(node_id=name, status=response["status"])
@@ -34,7 +46,13 @@ def execute(master, mocks: ModuleMocks, *, runner=None):
     for name, deps in (("benchmark", ()), ("training_builder", ("benchmark",)),
                        ("ps_training", ("training_builder",))):
         if modules[name]["activation"] == "on" and not failure:
-            invoke(name, getattr(mocks, name), context(name, deps))
+            ctx = context(name, deps)
+            if name == "benchmark" and requirements is not None:
+                invoke(name, select_benchmark, requirements, default_policy=ctx["default_policy"])
+            elif name == "benchmark" and benchmark_model is not None:
+                invoke(name, run_benchmark, ctx, benchmark_model)
+            else:
+                invoke(name, getattr(mocks, name), ctx)
 
     if modules["training_builder"]["activation"] == "on" and not failure:
         ctx = context("training_builder", ("training_builder", "ps_training"))
@@ -57,7 +75,9 @@ def execute(master, mocks: ModuleMocks, *, runner=None):
     if failure:
         execution["reason"] = failure
     ready = any(c["node_id"] == "training_build" and c["status"] == "succeeded" for c in calls)
-    configuration = dict(status="complete" if ready else "incomplete")
+    benchmark_ready = any(c["node_id"] == "benchmark" and c["status"] == "succeeded" for c in calls)
+    configuration_ready = ready or (benchmark_ready and modules["training_builder"]["activation"] == "off")
+    configuration = dict(status="complete" if configuration_ready else "incomplete")
     if "benchmark" in outputs:
         configuration["benchmark"] = outputs["benchmark"]
     if ready:

@@ -1,0 +1,45 @@
+{
+  "run_id": "benchmark-steering-example",
+  "shared_context": {
+    "raw_input": "用 Udacity 中心相机驾驶记录训练小车做转向回归，数据目录是 data/udacity/donkey_center，切分清单是 data/udacity/benchmark_split.json，用 DonkeyNet，允许默认设置。",
+    "summary": "用 Udacity 中心相机记录训练 DonkeyNet 预测连续转向值。"
+  },
+  "module_context": "使用 DonkeyNet 训练连续转向值回归模型。",
+  "module_evidence": ["用 DonkeyNet", "做转向回归"],
+  "default_policy": "allowed",
+  "epoch": null,
+  "upstream": {
+    "benchmark": {
+      "task": {
+        "type": "steering_regression",
+        "description": "从中心相机图像预测单个连续转向值"
+      },
+      "dataset": {
+        "source": {
+          "type": "UdacityCenterFrames",
+          "params": {"data_dir": "data/udacity/donkey_center"}
+        },
+        "split": {
+          "type": "driving_segment_manifest",
+          "path": "data/udacity/benchmark_split.json"
+        }
+      },
+      "metrics": [
+        {"type": "mae", "params": {}},
+        {"type": "rmse", "params": {}}
+      ],
+      "visualization": [
+        {"type": "loss_epoch"},
+        {"type": "steering_trace"}
+      ],
+      "selection_reason": {
+        "task": "用户要求小车根据相机画面预测连续转向值。",
+        "dataset": "使用用户指定的中心相机数据目录和分段切分清单。",
+        "metrics": "获准采用默认回归指标。MAE 衡量平均绝对偏差，RMSE 对大误差更敏感。",
+        "visualization": "获准采用默认图表。loss 曲线用于观察收敛，转向叠图用于查看连续片段中的预测偏差。"
+      }
+    }
+  },
+  "memory_summary": [],
+  "prior_trace": []
+}

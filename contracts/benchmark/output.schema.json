@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Benchmark Agent 输出",
-  "description": "复用公共 AgentResult 返回结构，在 payload 中组织任务、数据集、指标、可视化及选择依据。当前为宏观接口设计，不代表真实模块已实现。",
+  "description": "复用公共 AgentResult，传递选定的任务、数据集、指标、可视化及选择依据。",
   "$ref": "../common/agent_result.schema.json",
   "properties": {
     "payload": {
@@ -11,14 +11,14 @@
       "properties": {
         "task": {
           "type": "object",
-          "description": "任务类型及相关描述；枚举初版仅包含已讨论的图像分类，其他类型待范围明确后扩展。",
+          "description": "Benchmark 可选择的任务类型及相关描述。",
           "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
               "type": "string",
-              "enum": ["image_classification"],
-              "description": "任务类型。image_classification 表示图像分类，例如手写数字识别；枚举值不代表运行能力已完成验收。"
+              "enum": ["image_classification", "steering_regression"],
+              "description": "image_classification 表示图像分类，steering_regression 表示连续转向值回归。Builder 当前支持 image_classification。"
             },
             "description": {
               "type": "string",
