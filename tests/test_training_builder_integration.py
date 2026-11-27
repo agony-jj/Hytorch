@@ -1,4 +1,4 @@
-"""Integration across Master, Scheduler, Benchmark mock and the real Builder."""
+"""Offline integration across Master, Scheduler, Benchmark, Builder and Runner."""
 import json
 from pathlib import Path
 
@@ -16,6 +16,17 @@ from hytorch import datasets
 
 
 TASK = "用 CNN 做手写数字识别，加 Dropout，CPU 训练 20 轮，允许默认设置。"
+BENCHMARK_REQUEST = "使用 20% 验证集，报告准确率和 Top-3 准确率。"
+
+
+class ScriptedModel:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def complete(self, messages):
+        self.calls.append(list(messages))
+        return json.dumps(self.responses.pop(0), ensure_ascii=False)
 
 
 class BuilderIntegration(ModuleMocks):
@@ -33,13 +44,13 @@ class BuilderIntegration(ModuleMocks):
         return build_training_program(self.config, run_dir=self.run_dir)
 
 
-def run_integration(model, run_dir):
-    master = Master(model).analyze(TASK, default_policy="allowed")
+def run_integration(model, run_dir, *, task=TASK, benchmark_model=None):
+    master = Master(model).analyze(task, default_policy="allowed")
     assert master["status"] == "ready", master
     assert master["modules"]["benchmark"]["activation"] == "on"
     assert master["modules"]["training_builder"]["activation"] == "on"
     modules = BuilderIntegration(model, run_dir)
-    outcome = execute(master, modules, runner=TrainingRunner())
+    outcome = execute(master, modules, runner=TrainingRunner(), benchmark_model=benchmark_model)
     assert outcome["status"] == "succeeded", outcome["calls"]
     assert [call["node_id"] for call in outcome["calls"]][:4] == [
         "benchmark", "training_builder", "training_build", "training_runner"]
@@ -59,7 +70,8 @@ def run_integration(model, run_dir):
     return outcome
 
 
-def test_master_to_builder(tmp_path, monkeypatch):
+@pytest.mark.parametrize("real_benchmark", [False, True], ids=["mock-benchmark", "real-benchmark"])
+def test_master_to_builder(tmp_path, monkeypatch, real_benchmark):
     def prepare(dataset):
         n = 80 if dataset.train else 10
         dataset.data = np.zeros((n, 1, 28, 28), dtype=np.uint8)
@@ -79,13 +91,82 @@ def test_master_to_builder(tmp_path, monkeypatch):
                  {"type": "Linear", "params": {"out_size": 10}},
              ]}}, "unresolved": []}
 
-    class ScriptedModel:
-        def complete(self, messages):
-            return json.dumps(responses.pop(0), ensure_ascii=False)
+    model = ScriptedModel(intent, patch)
+    if not real_benchmark:
+        run_integration(model, tmp_path)
+        assert not model.responses
+        return
 
-    responses = [intent, patch]
-    run_integration(ScriptedModel(), tmp_path)
-    assert not responses
+    task = TASK + BENCHMARK_REQUEST
+    intent["modules"]["benchmark"] = {
+        "request": "requested",
+        "context_summary": "手写数字识别，指定验证比例和评价指标",
+        "evidence": ["手写数字识别", "20% 验证集", "准确率和 Top-3 准确率"],
+        "trigger": None,
+    }
+    metrics = [{"type": "accuracy", "params": {}}, {"type": "top_k_accuracy", "params": {"k": 3}}]
+    benchmark_model = ScriptedModel({
+        "requirements": {
+            "task": {"description": "手写数字识别"},
+            "dataset": {"validation_fraction": 0.2},
+            "metrics": metrics,
+        },
+        "evidence": {
+            "task": ["手写数字识别"],
+            "dataset": ["20% 验证集"],
+            "metrics": ["准确率和 Top-3 准确率"],
+        },
+        "unresolved": [],
+    })
+
+    outcome = run_integration(model, tmp_path, task=task, benchmark_model=benchmark_model)
+    report_input = outcome["report_input"]
+    configuration = report_input["configuration"]
+    benchmark_result = configuration["benchmark"]
+    assert benchmark_result["dataset"]["validation_fraction"] == 0.2
+    assert benchmark_result["metrics"] == metrics
+    assert configuration["training"]["dataset"] == benchmark_result["dataset"]
+    assert configuration["training"]["outputs"]["metrics"] == metrics
+    assert configuration["selection_reason"]["benchmark"] == benchmark_result["selection_reason"]
+    assert {"val_top3_accuracy", "test_top3_accuracy"} <= report_input["training"]["metrics"].keys()
+    plots = {Path(artifact["path"]).name for artifact in report_input["artifacts"] if artifact["kind"] == "visualization"}
+    assert plots == {"loss_epoch.png", "accuracy_epoch.png"}
+    assert len(benchmark_model.calls) == 1
+    request = json.loads(benchmark_model.calls[0][1]["content"])
+    assert request["raw_input"] == task
+    assert request["module_evidence"] == intent["modules"]["benchmark"]["evidence"]
+    assert not model.responses
+
+
+def test_real_benchmark_failure_blocks_builder_and_runner(tmp_path):
+    task = "用 MNIST 训练，不留验证集，但画 loss 曲线，允许默认设置。"
+    model = ScriptedModel({"primary_intent": "train", "summary": "MNIST", "modules": {}, "missing": []})
+    master = Master(model).analyze(task, default_policy="allowed")
+    benchmark_model = ScriptedModel({
+        "requirements": {
+            "dataset": {"source": {"type": "MNIST"}, "validation_fraction": 0},
+            "visualization": [{"type": "loss_epoch"}],
+        },
+        "evidence": {
+            "dataset": ["用 MNIST", "不留验证集"],
+            "visualization": ["画 loss 曲线"],
+        },
+        "unresolved": [],
+    })
+
+    outcome = execute(
+        master, BuilderIntegration(model, tmp_path), runner=TrainingRunner(), benchmark_model=benchmark_model,
+    )
+
+    assert outcome["status"] == "failed"
+    assert [(call["node_id"], call["status"]) for call in outcome["calls"]] == [
+        ("benchmark", "failed"), ("reporter", "succeeded"),
+    ]
+    report_input = outcome["report_input"]
+    assert "dataset.validation_fraction" in report_input["execution"]["reason"]
+    assert report_input["training"]["status"] == "not_started"
+    assert report_input["artifacts"] == []
+    assert len(model.calls) == len(benchmark_model.calls) == 1
 
 
 @pytest.mark.parametrize("fail_epoch", [None, 2])

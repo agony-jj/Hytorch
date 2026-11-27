@@ -43,6 +43,7 @@ def main() -> int:
     parser.add_argument("--legacy-full", action="store_true", help="复现旧阶段 D 流程")
     parser.add_argument("--mock-fail-epoch", type=int, choices=range(1, 5), help="在指定轮次模拟失败")
     args = parser.parse_args()
+    use_benchmark_model = not (args.demo or args.simulate_full)
     modern = not any((args.master_only, args.prepare_only, args.simulate_training,
                       args.simulate_optimization, args.legacy_full))
     if not modern and (args.mock_fail_epoch or args.simulate_full):
@@ -120,7 +121,7 @@ def main() -> int:
         modules = ModuleMocks(resource_pressure=args.mock_resource_pressure,
                               fail_epoch=args.mock_fail_epoch, memory_file=args.memory_file)
         try:
-            workflow = execute(result, modules)
+            workflow = execute(result, modules, benchmark_model=model if use_benchmark_model else None)
         except SchedulerError as exc:
             print(f"调度失败：{exc}")
             return 2

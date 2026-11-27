@@ -1,0 +1,48 @@
+{
+  "status": "succeeded",
+  "payload": {
+    "task": {
+      "type": "steering_regression",
+      "description": "从中心相机图像预测单个连续转向值"
+    },
+    "dataset": {
+      "source": {
+        "type": "UdacityCenterFrames",
+        "params": {
+          "data_dir": "data/udacity/donkey_center"
+        }
+      },
+      "split": {
+        "type": "driving_segment_manifest",
+        "path": "data/udacity/benchmark_split.json"
+      }
+    },
+    "metrics": [
+      {
+        "type": "mae",
+        "params": {}
+      },
+      {
+        "type": "rmse",
+        "params": {}
+      }
+    ],
+    "visualization": [
+      {
+        "type": "loss_epoch"
+      },
+      {
+        "type": "steering_trace"
+      }
+    ],
+    "selection_reason": {
+      "task": "采用明确指定的任务类型",
+      "dataset": "采用明确指定的数据集，按指定清单划分驾驶片段",
+      "metrics": "保留指定的指标",
+      "visualization": "保留指定的图表"
+    }
+  },
+  "events": [],
+  "error": null,
+  "mock": false
+}

@@ -40,6 +40,8 @@ Master 接收用户最初的自然语言任务描述，以及可选的后续补�
 
 输出定义见 [output.schema.json](output.schema.json)。`ready` 结果交给 Scheduler；其他状态交给交互程序处理。相同的原文片段可以作为多个模块的依据；PS 在训练前启用，其状态为 `on` 或 `off`。以下为结构示例，具体摘要由实际识别结果决定。
 
+启用的 `modules.benchmark` 可以提供 `requirements`，其中 `task` 和 `dataset` 为对象，`metrics` 和 `visualization` 为数组。Master 提取用户明确要求，数据路径须可在 `evidence` 中找到。未指定的字段可以省略，明确关闭图表使用 `visualization: []`。Scheduler 将字段和顶层 `default_policy` 交给 Benchmark，由 Benchmark 选择配置和校验兼容性。[Benchmark 交接说明](../benchmark/README.md#scheduler-联调)
+
 可以执行：
 
 ```json
@@ -47,7 +49,7 @@ Master 接收用户最初的自然语言任务描述，以及可选的后续补�
   "schema_version": "1.0", "status": "ready", "primary_intent": "train", "default_policy": "undecided",
   "shared_context": {"raw_input": "训练CNN用于手写数字识别", "summary": "训练手写数字识别模型"},
   "modules": {
-    "benchmark": {"activation": "on", "context_summary": "手写数字识别", "evidence": ["手写数字识别"], "trigger": null},
+    "benchmark": {"activation": "on", "context_summary": "手写数字识别", "evidence": ["手写数字识别"], "trigger": null, "requirements": {"task": {"type": "image_classification", "description": "手写数字识别"}}},
     "training_builder": {"activation": "on", "context_summary": "训练CNN用于手写数字识别", "evidence": ["训练CNN", "手写数字识别"], "trigger": null},
     "transfer_learning": {"activation": "off", "context_summary": "", "evidence": [], "trigger": null},
     "gpu_monitor": {"activation": "off", "context_summary": "", "evidence": [], "trigger": null},

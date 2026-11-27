@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Protocol
 
+from .contracts import ContractError, validate_benchmark_data_paths
 from .profiles import PROFILE_PATH, catalog_for_prompt, load_agent_profiles
 
 
@@ -22,6 +23,7 @@ INTENTS = {"train", "benchmark", "monitor", "optimize", "report", "unknown"}
 POLICIES = {"undecided", "allowed", "declined"}
 TRIGGERS = {"resource_pressure", "training_anomaly"}
 STATUSES = {"ready", "needs_rephrase", "needs_more_info"}
+_BENCHMARK_REQUIREMENT_TYPES = {"task": dict, "dataset": dict, "metrics": list, "visualization": list}
 
 
 class MasterError(Exception):
@@ -37,7 +39,18 @@ SYSTEM_PROMPT = """你是 Hytorch Autopilot 的语义提取器。只返回一个
 顶层必须且只包含 primary_intent、summary、modules、missing 四个键。
 primary_intent 只能是 train、benchmark、monitor、optimize、report、unknown。
 summary 是字符串；modules 是对象；missing 是数组。
-modules 的每个值必须且只包含 request、context_summary、evidence、trigger 四个键。
+modules 的每个值必须包含 request、context_summary、evidence、trigger 四个键。
+只有 request 为 requested 的 benchmark 模块可另含 requirements，供 Scheduler 送给 Benchmark。
+有明确任务或设置时，requirements 只提取原文中能确定的要求。可用字段与格式如下。
+task 可含 type 和 description，小车转向回归用 steering_regression，图像分类用 image_classification。
+dataset 可含 source {type,params}、validation_fraction、num_classes 和 split {type,path}。
+用户指定 MNIST 或 Udacity 中心相机数据时，source.type 分别使用 MNIST 或 UdacityCenterFrames。
+数据目录写入 source.params.data_dir，驾驶分段清单使用 split.type=driving_segment_manifest。
+数据目录和清单路径须逐字取自 evidence，缺少路径时省略，不猜测文件位置。
+metrics 为 [{type,params}]，例如 mae、rmse、accuracy、top_k_accuracy（参数 k）和
+precision_recall_f1（参数 average）。visualization 为 [{type}]，例如 loss_epoch、accuracy_epoch、steering_trace。
+用户明确不要图表或指标时，将对应字段写成 []。用户没有要求时省略该字段，不填默认值。
+保留不兼容的明确要求，交给 Benchmark 校验。无法用这些字段完整表达时，省略 requirements，保留摘要和依据。
 request 只能是 requested、negated、conditional。
 非 conditional 请求的 trigger 必须是 JSON null（没有引号），conditional 的 trigger 只能是
 resource_pressure 或 training_anomaly。evidence 是非空数组，其中每一项必须是原文的连续片段。
@@ -62,6 +75,20 @@ def _require(condition: bool, message: str) -> None:
         raise MasterError(message)
 
 
+def _validate_benchmark_requirements(value: Any, evidence: list[str]) -> None:
+    _require(isinstance(value, dict) and bool(value), "benchmark.requirements 必须是非空对象")
+    _require(value.keys() <= _BENCHMARK_REQUIREMENT_TYPES.keys(), "benchmark.requirements 含未知字段")
+    _require(bool(evidence), "benchmark.requirements 缺少原文依据")
+    for field, setting in value.items():
+        _require(isinstance(setting, _BENCHMARK_REQUIREMENT_TYPES[field]),
+                 f"benchmark.requirements.{field} 的格式不正确")
+    if "dataset" in value:
+        try:
+            validate_benchmark_data_paths(value["dataset"], evidence)
+        except ContractError as exc:
+            raise MasterError(str(exc)) from exc
+
+
 def _module_off() -> dict[str, Any]:
     return {"activation": "off", "context_summary": "", "evidence": [], "trigger": None}
 
@@ -84,11 +111,16 @@ def _validate_semantics(data: Any, raw_input: str) -> dict[str, Any]:
     _require(isinstance(data["missing"], list), "缺失信息必须是列表")
     for name, item in data["modules"].items():
         _require(name in MODULES and isinstance(item, dict), "未知模块或模块信息无效")
-        _require(set(item) == {"request", "context_summary", "evidence", "trigger"}, "模块语义字段不匹配")
+        required = {"request", "context_summary", "evidence", "trigger"}
+        if name == "benchmark" and item.get("request") == "requested" and "requirements" in item:
+            required.add("requirements")
+        _require(set(item) == required, "模块语义字段不匹配")
         _require(item["request"] in {"requested", "negated", "conditional"}, "未知模块请求类型")
         _require(isinstance(item["context_summary"], str), "模块摘要必须是字符串")
         _require(isinstance(item["evidence"], list) and bool(item["evidence"]), "显式模块意图必须有原文依据")
         _require(all(isinstance(x, str) and x and x in raw_input for x in item["evidence"]), "原文依据不在用户输入中")
+        if "requirements" in item:
+            _validate_benchmark_requirements(item["requirements"], item["evidence"])
         if item["request"] == "conditional":
             _require(item["trigger"] in TRIGGERS, "条件模块必须使用注册的触发事件")
         else:
@@ -117,11 +149,17 @@ def validate_master_output(data: Any, raw_input: str, default_policy: str) -> No
         _require(data["primary_intent"] != "unknown" and data["clarification"] is None, "ready 状态无效")
         _require(set(data["modules"]) == set(MODULES), "ready 输出必须包含全部模块")
         _require(any(x["activation"] != "off" for x in data["modules"].values()), "ready 状态没有可执行模块")
-        for item in data["modules"].values():
-            _require(isinstance(item, dict) and set(item) == {"activation", "context_summary", "evidence", "trigger"}, "模块输出字段不匹配")
+        for name, item in data["modules"].items():
+            _require(isinstance(item, dict), "模块输出必须是对象")
+            required = {"activation", "context_summary", "evidence", "trigger"}
+            if name == "benchmark" and item.get("activation") == "on" and "requirements" in item:
+                required.add("requirements")
+            _require(set(item) == required, "模块输出字段不匹配")
             _require(item["activation"] in {"on", "off", "conditional"}, "模块激活状态无效")
             _require(isinstance(item["context_summary"], str) and isinstance(item["evidence"], list), "模块上下文无效")
             _require(all(isinstance(x, str) and x and x in raw_input for x in item["evidence"]), "模块依据不在原文中")
+            if "requirements" in item:
+                _validate_benchmark_requirements(item["requirements"], item["evidence"])
             if item["activation"] == "off":
                 _require(item["context_summary"] == "" and item["evidence"] == [] and item["trigger"] is None, "关闭模块不能有上下文")
             elif item["activation"] == "conditional":
@@ -203,6 +241,8 @@ class Master:
                 modules[name] = {"activation": "conditional" if item["request"] == "conditional" else "on",
                                  "context_summary": item["context_summary"], "evidence": item["evidence"],
                                  "trigger": item["trigger"]}
+                if "requirements" in item:
+                    modules[name]["requirements"] = item["requirements"]
         # A monitor supplies the event used by conditional optimization agents.
         if modules["operator_optimization"]["activation"] == "conditional":
             if "gpu_monitor" not in semantic["modules"]:

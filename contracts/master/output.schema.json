@@ -43,7 +43,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "benchmark": { "$ref": "#/$defs/module" },
+        "benchmark": { "$ref": "#/$defs/benchmark_module" },
         "training_builder": { "$ref": "#/$defs/module" },
         "transfer_learning": { "$ref": "#/$defs/module" },
         "gpu_monitor": { "$ref": "#/$defs/module" },
@@ -62,8 +62,31 @@
   },
   "$defs": {
     "module": {
+      "$ref": "#/$defs/module_fields",
+      "unevaluatedProperties": false
+    },
+    "benchmark_module": {
+      "$ref": "#/$defs/module_fields",
+      "unevaluatedProperties": false,
+      "properties": {
+        "requirements": {
+          "description": "从用户原文提取的 Benchmark 需求。默认值和具体配置由 Benchmark 决定。",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "task": { "type": "object" },
+            "dataset": { "type": "object" },
+            "metrics": { "type": "array" },
+            "visualization": { "type": "array" }
+          }
+        }
+      },
+      "if": { "required": ["requirements"] },
+      "then": { "properties": { "activation": { "const": "on" }, "evidence": { "minItems": 1 } } }
+    },
+    "module_fields": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["activation", "context_summary", "evidence", "trigger"],
       "properties": {
         "activation": { "enum": ["on", "off", "conditional"], "description": "模块启用、关闭或满足触发条件时启用。" },

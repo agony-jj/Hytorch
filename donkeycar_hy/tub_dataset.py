@@ -109,6 +109,7 @@ class DonkeyDataset:
 
         # 按 index 排序，保证顺序可复现
         records.sort(key=lambda r: r[0])
+        self.frame_indices = tuple(r[0] for r in records)
         self._paths  = [r[1] for r in records]
         self._angles = np.array([r[2] for r in records], dtype=np.float32)
 
@@ -154,6 +155,7 @@ class DonkeyDataset:
         ds          = DonkeyDataset.__new__(DonkeyDataset)
         ds.data_dir = self.data_dir
         ds.augment  = augment
+        ds.frame_indices = tuple(self.frame_indices[i] for i in indices)
         ds._paths   = [self._paths[i]  for i in indices]
         ds._angles  = self._angles[indices]
         ds.label    = ds._angles
