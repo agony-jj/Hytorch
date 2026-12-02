@@ -1,0 +1,34 @@
+{
+  "status": "succeeded",
+  "payload": {
+    "run_id": "monitor-example",
+    "epoch": 1,
+    "window": {
+      "window_id": "train-1",
+      "start_elapsed_s": 0.0,
+      "end_elapsed_s": 1.0,
+      "phase": "train",
+      "complete": true,
+      "sample_interval_s": 0.2
+    },
+    "devices": [
+      {
+        "gpu_id": 0,
+        "gpu_uuid": "GPU-example-only",
+        "utilization_pct": 60.0,
+        "memory_used_bytes": 1073741824,
+        "sample_count": 5,
+        "valid_samples": {
+          "utilization_pct": 5,
+          "memory_used_bytes": 5
+        },
+        "quality": "ok",
+        "errors": []
+      }
+    ],
+    "events": []
+  },
+  "events": [],
+  "error": null,
+  "mock": true
+}

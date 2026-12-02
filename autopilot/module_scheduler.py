@@ -12,7 +12,7 @@ from .workflow import SchedulerError, build_graph
 
 def execute(
     master, mocks: ModuleMocks, *, runner=None, benchmark_requirements: dict | None = None,
-    benchmark_model: SemanticModel | None = None,
+    benchmark_model: SemanticModel | None = None, run_id=None,
 ):
     """Run the workflow, preferring the structured requirements from Master."""
     build_graph(master)  # Validate the Master result and preparation dependencies.
@@ -20,7 +20,7 @@ def execute(
     requirements = modules["benchmark"].get("requirements", benchmark_requirements)
     if requirements is None and benchmark_model is None and master["primary_intent"] == "benchmark":
         requirements = {}  # A standalone request should report missing input rather than use the training mock.
-    run_id = uuid4().hex
+    run_id = run_id or uuid4().hex
     calls, outputs = [], {}
     failure = None
 
@@ -35,7 +35,7 @@ def execute(
         nonlocal failure
         try:
             response = fn(*args, **kwargs)
-        except Exception as exc:
+        except (Exception,KeyboardInterrupt) as exc:
             response = result({}, str(exc) or type(exc).__name__)
         call = dict(node_id=name, status=response["status"])
         outputs[name] = response["payload"]
@@ -59,7 +59,7 @@ def execute(
         try:
             program = mocks.training_build(ctx)
             calls.append(dict(node_id="training_build", status="succeeded"))
-        except Exception as exc:
+        except (Exception,KeyboardInterrupt) as exc:
             failure = str(exc) or type(exc).__name__
             calls.append(dict(node_id="training_build", status="failed", error=failure))
         if not failure:
@@ -81,17 +81,21 @@ def execute(
     if "benchmark" in outputs:
         configuration["benchmark"] = outputs["benchmark"]
     if ready:
-        configuration["training"] = outputs["training_builder"]
+        configuration["training"] = getattr(mocks,'configuration',None) or outputs["training_builder"]
         configuration["distributed_config"] = outputs.get("ps_training", {}).get("distributed_config", {"mode":"single"})
         configuration["selection_reason"] = {"benchmark": outputs.get("benchmark", {}).get("selection_reason", {})}
+        if hasattr(mocks,'configuration_sources'):
+            configuration['selection_reason']['training_builder']=mocks.configuration_sources
         if "ps_training" in outputs:
             configuration["selection_reason"]["ps_training"] = outputs["ps_training"]["selection_reason"]
     materials = dict(task=dict(run_id=run_id, description=master["shared_context"]["raw_input"],
-                     default_policy=master["default_policy"], mock=True,
+                     default_policy=master["default_policy"], mock=getattr(mocks,'is_mock',True),
                      report_requirements=modules["reporter"]["context_summary"]),
                      execution=execution, configuration=configuration,
                      training={"status":"not_started"}, resource_optimization={"status":"not_enabled"}, artifacts=[])
     materials.update(outputs.get("training_runner", {}))
+    if materials['training']['status']=='failed' and failure:
+        materials['training']['reason']=failure
     if modules["reporter"]["activation"] == "on":
         invoke("reporter", mocks.reporter, materials)
     return dict(run_id=run_id, status="failed" if failure else "succeeded", calls=calls,

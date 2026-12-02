@@ -33,6 +33,9 @@ class _DemoModel:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Hytorch Autopilot Master 与 mock 调度演示")
     parser.add_argument("--demo", action="store_true", help="离线固定样例，不调用模型")
+    parser.add_argument('--real',action='store_true',help='Use real single-process training modules')
+    parser.add_argument('--run-dir',help='New directory for the real workflow')
+    parser.add_argument('--default-policy',choices=('allowed','declined','undecided'),help='Explicit user permission for field defaults')
     parser.add_argument("--master-only", action="store_true", help="只输出 Master 结果")
     parser.add_argument("--prepare-only", action="store_true", help="仅执行阶段 A 的 mock 准备流程")
     parser.add_argument("--simulate-training", action="store_true", help="离线运行阶段 B 的固定训练 fixture，需配合 --demo")
@@ -43,6 +46,10 @@ def main() -> int:
     parser.add_argument("--legacy-full", action="store_true", help="复现旧阶段 D 流程")
     parser.add_argument("--mock-fail-epoch", type=int, choices=range(1, 5), help="在指定轮次模拟失败")
     args = parser.parse_args()
+    if args.real and (args.demo or args.master_only or args.prepare_only or args.simulate_training or args.simulate_optimization or args.simulate_full or args.legacy_full):
+        parser.error('--real cannot be combined with demo/mock modes')
+    if args.real and not args.run_dir:
+        parser.error('--real requires --run-dir')
     use_benchmark_model = not (args.demo or args.simulate_full)
     modern = not any((args.master_only, args.prepare_only, args.simulate_training,
                       args.simulate_optimization, args.legacy_full))
@@ -74,6 +81,8 @@ def main() -> int:
             return 2
         user_text = input("请描述任务：").strip()
         policy = "undecided"
+    if args.default_policy is not None:
+        policy=args.default_policy
     try:
         master = Master(model)
     except ProfileError as exc:
@@ -84,6 +93,16 @@ def main() -> int:
         while True:
             result = master.analyze(user_text, supplements, policy)
             if result["status"] == "ready":
+                if args.real and policy=='undecided':
+                    choice=input('任务已识别。输入 d 允许默认配置，或输入 s 自行补充配置要求：').strip().lower()
+                    if choice in ('d','默认','使用默认配置','采用默认配置','采用默认设置'):
+                        policy='allowed'
+                    elif choice=='s':
+                        policy='declined'
+                        supplement=input('请补充配置要求：').strip()
+                        if supplement:supplements.append(supplement)
+                    else:print('请选择 d 或 s。')
+                    continue
                 break
             print(result["clarification"]["message"])
             if result["status"] == "needs_rephrase":
@@ -92,9 +111,10 @@ def main() -> int:
                 policy = "undecided"
                 continue
             print("涉及的信息方面：" + "、".join(result["clarification"]["affected_modules"]))
+            print('具体内容：'+'；'.join(result['clarification']['missing_aspects']))
             if policy == "undecided":
                 choice = input("输入 d 允许后续模块使用默认设置，或输入 s 补充要求：").strip().lower()
-                if choice == "d":
+                if choice in ("d",'默认','使用默认配置','采用默认配置','采用默认设置'):
                     policy = "allowed"
                     continue
                 if choice != "s":
@@ -102,6 +122,11 @@ def main() -> int:
                     continue
                 policy = "declined"
             supplement = input("请补充要求：").strip()
+            if supplement.lower() in ('d','默认','使用默认配置','采用默认配置','采用默认设置'):
+                if policy=='allowed':
+                    print('默认设置已获许可；请处理上面列出的冲突，而非再次选择默认。')
+                policy='allowed'
+                continue
             if supplement:
                 supplements.append(supplement)
     except (EOFError, KeyboardInterrupt):
@@ -113,6 +138,15 @@ def main() -> int:
 
     print("Master 输出：")
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.real:
+        from .real_workflow import execute_real
+        try:
+            workflow=execute_real(result,model,run_dir=args.run_dir)
+        except (SchedulerError,ValueError,OSError) as exc:
+            print(f'真实工作流失败：{exc}')
+            return 1
+        print(json.dumps(workflow,ensure_ascii=False,indent=2))
+        return 0 if workflow['status']=='succeeded' else 1
     if modern:
         from .module_mocks import ModuleMocks
         from .module_scheduler import execute

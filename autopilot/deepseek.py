@@ -3,12 +3,34 @@
 from __future__ import annotations
 
 import json
+import ssl
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
 class ModelTransportError(Exception):
     """Network or provider failure, distinct from ambiguous user intent."""
+
+
+def _connection_detail(exc):
+    """Expose categories/codes without logging URLs, proxy credentials or keys."""
+    reason = exc.reason if isinstance(exc, URLError) else exc
+    code = getattr(reason, 'winerror', None) or getattr(reason, 'errno', None)
+    if isinstance(reason, ssl.SSLEOFError):
+        return 'TLS 握手连接被提前关闭；若使用代理，请尝试让 api.deepseek.com 绕过代理（NO_PROXY）'
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return 'TLS 证书校验失败，请检查系统时间及代理证书'
+    if isinstance(reason, (TimeoutError,)):
+        return '连接超时，请检查网络或代理'
+    if code == 10013 or isinstance(reason, PermissionError):
+        return '网络访问被拒绝，请检查防火墙、终端权限或运行环境限制'
+    if code in (10061, 111) or isinstance(reason, ConnectionRefusedError):
+        return '连接被拒绝，请检查代理是否启动及端口是否正确'
+    if code in (11001, -2):
+        return '域名解析失败，请检查 DNS 或代理'
+    if isinstance(reason, ssl.SSLError):
+        return 'TLS 连接失败，请检查代理与证书设置'
+    return '无法建立连接，请检查当前终端的代理和网络设置'
 
 
 class DeepSeekModel:
@@ -53,7 +75,7 @@ class DeepSeekModel:
             suffix = f"：{detail}" if detail else ""
             raise ModelTransportError(f"DeepSeek 请求失败，HTTP {exc.code}{suffix}") from None
         except (URLError, TimeoutError, OSError) as exc:
-            raise ModelTransportError(f"DeepSeek 连接失败：{type(exc).__name__}") from None
+            raise ModelTransportError(f"DeepSeek 连接失败：{type(exc).__name__}；{_connection_detail(exc)}") from None
         except (ValueError, UnicodeError):
             raise ModelTransportError("DeepSeek 返回了无法解析的响应") from None
         try:

@@ -24,6 +24,10 @@ def build_model(model_cfg):
 
     name = model_cfg["name"]
     params = dict(model_cfg["params"])
+    if name == "DonkeyNet":
+        from donkeycar_hy.model import DonkeyNet
+
+        return DonkeyNet(**params)
     if name in ("alexnet", "vgg11", "vgg16"):
         return model_zoo.create_model(name, **params)
     if name == "SqueezeNet":

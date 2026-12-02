@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evaluation window",
+  "type": "object",
+  "properties": {
+    "window_id": {
+      "type": "string",
+      "description": "Unique window identifier",
+      "minLength": 1
+    },
+    "run_id": {
+      "type": "string",
+      "description": "Selection run identifier",
+      "minLength": 1
+    },
+    "context_key": {
+      "type": "string",
+      "description": "Baseline selection context hash",
+      "minLength": 1
+    },
+    "start_epoch": {
+      "type": "integer",
+      "description": "First included epoch, inclusive",
+      "minimum": 1
+    },
+    "end_epoch": {
+      "type": "integer",
+      "description": "Last included epoch, inclusive",
+      "minimum": 1
+    },
+    "complete": {
+      "type": "boolean",
+      "description": "All scheduled work completed"
+    },
+    "synchronized": {
+      "type": "boolean",
+      "description": "GPU work completed at timer boundaries"
+    },
+    "warmup_excluded": {
+      "type": "boolean",
+      "description": "Compilation and warmup excluded"
+    },
+    "configuration_stable": {
+      "type": "boolean",
+      "description": "No mid-window configuration changes"
+    },
+    "numerically_valid": {
+      "type": "boolean",
+      "description": "Loss, gradients and parameters passed numeric checks"
+    },
+    "target_effective": {
+      "type": "boolean",
+      "description": "Selected implementation actually executed"
+    },
+    "correctness_verified": {
+      "type": "boolean",
+      "description": "Target passed correctness qualification"
+    },
+    "phase": {
+      "type": "string",
+      "description": "Measured execution phase",
+      "enum": [
+        "train",
+        "validation",
+        "test",
+        "warmup"
+      ]
+    },
+    "elapsed_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Completed training seconds; null when unavailable",
+      "exclusiveMinimum": 0
+    },
+    "config": {
+      "type": "object",
+      "description": "Full backend configuration snapshot",
+      "additionalProperties": true
+    },
+    "execution_error": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Execution error or null",
+      "minLength": 1
+    },
+    "gpu_guard": {
+      "type": "string",
+      "description": "Explicit guard result; disabled means not requested",
+      "enum": [
+        "disabled",
+        "ok",
+        "missing",
+        "collapse"
+      ]
+    },
+    "workload": {
+      "type": "object",
+      "description": "Equal-work identity, including non-operator configuration",
+      "properties": {
+        "samples": {
+          "type": "integer",
+          "description": "samples",
+          "minimum": 1
+        },
+        "batches": {
+          "type": "integer",
+          "description": "batches",
+          "minimum": 1
+        },
+        "batch_size": {
+          "type": "integer",
+          "description": "batch_size",
+          "minimum": 1
+        },
+        "worker_count": {
+          "type": "integer",
+          "description": "worker_count",
+          "minimum": 1
+        },
+        "data_signature": {
+          "type": "string",
+          "description": "data_signature",
+          "minLength": 1
+        },
+        "input_signature": {
+          "type": "string",
+          "description": "input_signature",
+          "minLength": 1
+        },
+        "training_config_signature": {
+          "type": "string",
+          "description": "training_config_signature",
+          "minLength": 1
+        },
+        "timing_scope": {
+          "type": "string",
+          "description": "timing_scope",
+          "minLength": 1
+        },
+        "validation_every": {
+          "type": "integer",
+          "description": "Validation schedule in epochs; zero disables it",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "samples",
+        "batches",
+        "batch_size",
+        "worker_count",
+        "data_signature",
+        "input_signature",
+        "training_config_signature",
+        "timing_scope",
+        "validation_every"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "window_id",
+    "run_id",
+    "context_key",
+    "start_epoch",
+    "end_epoch",
+    "complete",
+    "synchronized",
+    "warmup_excluded",
+    "configuration_stable",
+    "numerically_valid",
+    "target_effective",
+    "correctness_verified",
+    "phase",
+    "elapsed_s",
+    "config",
+    "execution_error",
+    "gpu_guard",
+    "workload"
+  ],
+  "additionalProperties": false
+}

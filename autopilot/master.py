@@ -244,7 +244,7 @@ class Master:
                 if "requirements" in item:
                     modules[name]["requirements"] = item["requirements"]
         # A monitor supplies the event used by conditional optimization agents.
-        if modules["operator_optimization"]["activation"] == "conditional":
+        if modules["operator_optimization"]["activation"] != "off":
             if "gpu_monitor" not in semantic["modules"]:
                 modules["gpu_monitor"] = {"activation": "on", "context_summary": "", "evidence": [], "trigger": None}
         missing = list(semantic["missing"])
@@ -267,7 +267,8 @@ class Master:
         if missing and (policy != "allowed" or hard_missing):
             affected = list(dict.fromkeys(item["module"] for item in missing))
             aspects = list(dict.fromkeys(item["aspect"] for item in missing))
-            message = "请补充以下信息。" if policy == "declined" else "请补充以下信息，或允许相关模块使用默认设置。"
+            message = ("已允许使用默认设置，但以下执行冲突无法由默认配置解决，请修改对应要求。"
+                       if policy == 'allowed' else "请补充以下信息。" if policy == "declined" else "请补充以下信息，或允许相关模块使用默认设置。")
             return self._blocked("needs_more_info", intent, policy, raw, summary,
                                  _clarification("insufficient_context", message, affected, aspects))
         return {"schema_version": "1.0", "status": "ready", "primary_intent": intent, "default_policy": policy,

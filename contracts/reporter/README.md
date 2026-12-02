@@ -1,5 +1,7 @@
 # Reporter 接口
 
+真实 Reporter 已实现，详见 [实现流程、运行指令与验收](implementation.md)。输入输出沿用本目录 Schema，以下示例仍可用于 Mock。统一 Scheduler 真实接入待下一阶段完成。
+
 Scheduler 在训练完成或失败后提交六类材料。报告生成成功与实验成功分别记录。失败实验只总结已取得的结果、失败环节和原因。初版以 Markdown 返回正文，缺失指标不补写。输入定义见 [input.schema.json](input.schema.json)。
 
 ## 输入示例

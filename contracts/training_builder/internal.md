@@ -1,5 +1,25 @@
 # Training Builder 内部训练配置 v1
 
+## 小车回归扩展
+
+内部配置现支持 Benchmark 的 `steering_regression`。数据源为 `UdacityCenterFrames`，数据集字段包含 `source` 和 `split`，采用驾驶片段清单指定三个集合。单份录制可使用平铺图像目录，多份录制分别位于 data_dir/recording_id。加载器检查帧是否存在、片段重叠和跨集合间隔，保存清单哈希。输入沿用 DonkeyDataset 预处理，输出为 CHW float32 [3,66,200]、范围 [-1,1]，标签为单个连续转向值。
+
+模型可以使用新增的命名模型 DonkeyNet，或输出维度为 1 的 Sequential。回归采用 mean_square_error，MAE 与 RMSE 从整轮误差总量计算。几何增强需要同步修改转向标签，当前遇到此类配置会给出不兼容提示。
+
+运行入口接收 TaskContext，真实调用 Benchmark、Builder 和 Runner。API Key 继续从运行时环境变量 DEEPSEEK_API_KEY 读取。以下命令在仓库根目录的 Tpytorch 环境运行，run-dir 使用新的空目录。
+
+```powershell
+python -m autopilot.training_pipeline --context contracts/training_builder/examples/steering_context.json --run-dir runs/steering_experiment_01
+```
+
+运行产生 benchmark.json、configuration_sources.json、config.json、metrics.jsonl、summary.json、result.json、最佳检查点、损失曲线、逐帧预测 CSV 和转向曲线。默认保存 val_loss 最佳的检查点并在最终测试前恢复。测试预测保留 recording_id、segment_id 和原始 frame_index，转向图展示起始帧最小的测试片段。
+
+### 真实数据验收记录
+
+使用文档指定的 Udacity 数据包，SHA-256 为 `7ca6aba7f72df475de32959b3b7a5a825b345c94307e715639dc2a13eb61dd0c`。首次验收抽取 64 张训练帧、16 张验证帧和 16 张测试帧，跨集合保留 32 帧间隔。原始数据包 CRC 全量检查通过。准备过程可运行 `python scripts/prepare_steering_acceptance.py --archive data/udacity/data.zip --output data/udacity` 复现，输出图像目录需为空。
+
+DeepSeek 真实生成 Benchmark 和 DonkeyNet 配置，RTX 4060 Laptop GPU 上完成两轮训练。首次验收测试 MAE 为 0.11972319，RMSE 为 0.16711027，已从 16 行预测 CSV 独立重算核对。该规模用于验证执行链路，模型的驾驶泛化能力需更大规模训练与独立路段评价。
+
 [完整 Schema](internal.schema.json) 使用 JSON Schema Draft 2020-12。它描述构建阶段消费的**解析后配置**。训练前，Builder 用同一份已知信息生成 [PS 所需子集](output.schema.json)；启用 PS 后，合并其返回的数据，再用本 Schema 校验完整配置。九个顶层字段均为必填。下列样例可作为后续加载器的首批配置夹具。
 
 - [Spiral + MLP](examples/spiral_mlp.json)：三分类、CPU、同步加载，无需下载。适合先跑通整条加载链。

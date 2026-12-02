@@ -1,57 +1,257 @@
 # Hytorch 与 Autopilot Agent
 
-自制深度学习框架，以及面向训练任务的意图理解和工作流调度系统。
+自制深度学习框架，以及面向训练任务的自然语言理解和工作流调度系统。
 
-当前 Autopilot 已实现 Master 意图理解、能力 profile 匹配、输出校验、调度图、训练检查点模拟、策略与 Memory 流程、Reporter 汇总。子模块与训练执行仍使用 mock；在线 Master 接入不代表真实模型训练已经实现。
+当前已接通真实单卡链路：Master → Scheduler → Benchmark → Training Builder（配置生成与组件构建）→ Training Runner → Reporter。训练过程中可启用 GPU Monitor、算子选择、效果评估及 Memory 记录。旧 mock 入口保留用于回归。PS 当前仅支持单进程配置，不执行多卡或多服务器训练。
 
-## 目录
+## 目录与协作入口
 
 | 目录 | 内容 |
 |---|---|
-| `autopilot/` | Master、profile、接口、调度器、mock、Memory、Reporter |
-| `hytorch/` | 框架、数据加载、网络、优化器与训练等组件 |
-| `tests/` | 自动化测试，包含 Autopilot 验收测试 |
-| `docs/` | 设计、输出 schema、阶段验收与流程图 |
+| `autopilot/` | Agent、调度器、配置构建、训练执行、监控优化及报告 |
+| `hytorch/` | 数据、网络、损失函数、优化器及 CPU/CUDA 后端 |
+| `contracts/` | 模块交互协议、JSON Schema、示例及实现说明 |
+| `tests/` | 自动化测试 |
+| `docs/` | 历史设计、开发及迁移文档 |
+| `scripts/` | 数据准备、编译和验收脚本 |
 | `examples/`、`benchmarks/` | 示例与框架性能测试；后者不是 Benchmark Agent |
-| `serving/`、`deploy/`、`scripts/` | 服务、部署与运行脚本 |
-| `test_cnn/`、`test_transformer/`、`contrast_exp/`、`donkeycar_hy/` | 历史实验、示例与测试脚本 |
+| `serving/`、`deploy/` | 服务和部署 |
+| `test_cnn/`、`test_transformer/`、`contrast_exp/`、`donkeycar_hy/` | 历史实验与示例 |
 
-## Autopilot 快速验证
+模块协作以 [contracts](contracts/README.md) 为准。另见 [真实工作流接入](contracts/scheduler/real_integration.md)、[GPU Monitor 验收](contracts/gpu_monitor/acceptance.md)、[算子优化验收](contracts/operator_optimization/acceptance.md)、[GitHub 协作说明](docs/github_repository_guide.md)。历史文档中的阶段性结论需结合当前实现阅读。
 
-在本 README 所在目录使用 Python 3.11。Autopilot 使用 Python 标准库，可以先独立验证：
+## 1. 运行目录和环境创建
+
+以下指令使用 **Windows PowerShell**，均在本 README 所在目录执行，即包含 `autopilot/`、`hytorch/` 和依赖文件的项目根目录。当前开发机路径如下，其他同学替换成自己的仓库路径：
 
 ```powershell
-python -m unittest discover -s tests -p 'test_autopilot*.py'
-python -m autopilot --demo --master-only
+Set-Location 'D:\大二下重要文件备份\综设二\hytorch_gpu_transformer 5\hytorch_gpu_transformer'
 ```
 
-在线意图理解使用 DeepSeek 的 `deepseek-flash`。在启动前，在自己的 PowerShell 会话中设置 `DEEPSEEK_API_KEY` 环境变量，然后执行：
+确保取得包含 `autopilot/real_workflow.py` 的最新开发版本。首次创建 Python 3.11 环境；已有可用的 `Tpytorch` 环境则跳过创建步骤：
+
+```powershell
+conda create -n Tpytorch python=3.11 -y
+conda activate Tpytorch
+python -m pip install -r requirements-cpu.txt
+python -m pip install -r requirements-cuda.txt
+```
+
+真实 GPU 链路需要 NVIDIA GPU、驱动、CUDA Toolkit 和 CuPy。下面对应 CUDA 12.x（当前开发环境使用 Toolkit 12.6）；其他 CUDA 环境需匹配对应 CuPy 包，不要同时安装多个 CuPy 版本。
+
+```powershell
+python -m pip install cupy-cuda12x
+python -m pip check
+nvidia-smi
+nvcc --version
+python -c "import cupy as cp; print('GPU count:', cp.cuda.runtime.getDeviceCount()); print(cp.arange(4).sum().item())"
+python -c "import pynvml; pynvml.nvmlInit(); print('NVML devices:', pynvml.nvmlDeviceGetCount()); pynvml.nvmlShutdown()"
+```
+
+当前小车验收路径不要求安装 PyTorch。`requirements.txt` 包含部署等其他用途的依赖，不代替上述环境准备。CPU 环境可跑部分回归，不能完成 GPU 监控与优化验收。
+
+## 2. 编译与校验 CUDA 算子库
+
+Windows 需要 Visual Studio Build Tools 的 C++ 工具链及 Windows SDK。在 **x64 Native Tools Command Prompt** 中输入 `powershell`，再激活 Conda 环境并进入项目目录，确保当前终端同时能找到 `cl.exe`、`nvcc` 和环境中的 Python。
+
+```powershell
+Get-Command cl.exe, nvcc, python
+New-Item -ItemType Directory -Force runs | Out-Null
+$env:CUPY_CACHE_DIR = Join-Path (Resolve-Path runs).Path 'cupy-cache'
+python scripts/build_cuda.py --device 0
+$gpuCheckDir = 'runs/gpu-check-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+python scripts/validate_cuda.py --device 0 --output $gpuCheckDir
+Get-Content "$gpuCheckDir/environment.json" -Encoding UTF8
+```
+
+编译产物为 `hytorch/backends/cuda/build/hytorch_cuda.dll`，需在目标环境构建；拉取源码不等于 DLL 已就绪。校验结果应同时为 `status=PASSED`、`gpu_status=EXECUTED`。找不到 `cl.exe` 时先解决 C++ 编译环境，再继续。校验输出目录必须尚不存在。
+
+## 3. 准备固定验收数据
+
+本阶段使用 Udacity 小车中心摄像头图像和转向标签：
+
+```text
+data/udacity/
+├── donkey_center/          # 带转向标签的图片文件
+└── benchmark_split.json    # 训练/验证/测试划分
+```
+
+**数据不随 Git 仓库分发。** 接手同学需要向项目负责人获取上述已准备的数据和划分清单，或获取本项目使用的原始 `data.zip`，然后执行：
+
+```powershell
+python scripts/prepare_steering_acceptance.py --archive data/udacity/data.zip --output data/udacity
+Test-Path data/udacity/donkey_center
+Test-Path data/udacity/benchmark_split.json
+```
+
+脚本不下载数据，只接受 SHA-256 为 `7ca6aba7f72df475de32959b3b7a5a825b345c94307e715639dc2a13eb61dd0c` 的原始压缩包，生成 64 张训练、16 张验证和 16 张测试图片。已有数据时不必重复准备，脚本要求图片输出目录为空。这是链路验收小样本，不代表完整任务性能评测。
+
+## 4. 启动前提供 API Key
+
+Master、Benchmark 语义提取与 Builder 配置补全共用 DeepSeek 客户端。当前代码接口为 `https://api.deepseek.com/chat/completions`，模型名为 `deepseek-flash`，见 `autopilot/deepseek.py`。
+
+在当前 PowerShell 中通过指令隐藏输入密钥并存入环境变量，再启动程序：
 
 ```powershell
 $env:DEEPSEEK_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'DeepSeek API Key' -AsSecureString)).Password
-python -m autopilot --master-only
 ```
 
-密钥在启动前隐藏输入，仅保存在当前 PowerShell 进程的环境变量中，不写入代码或配置文件。离线完整 mock 流程：
+密钥不写入代码或配置文件，也不需要在 Autopilot 启动后输入。不要把密钥放入提示词或提交到 Git。
+
+若使用代理出现 `URLError` / TLS 提前关闭，且机器可以直连 DeepSeek，可让该域名绕过代理，并保留已有绕过列表：
 
 ```powershell
-New-Item -ItemType Directory -Force autopilot_runs | Out-Null
-$memoryFile = Join-Path 'autopilot_runs' ("memory-" + [guid]::NewGuid().ToString() + '.jsonl')
-python -m autopilot --demo --simulate-full --mock-resource-pressure --memory-file $memoryFile
+$env:NO_PROXY = (@($env:NO_PROXY, 'api.deepseek.com') | Where-Object { $_ }) -join ','
 ```
 
-框架和部署相关功能另需安装依赖：`python -m pip install -r requirements.txt`。GPU 和部分历史实验还可能需要对应环境的 CuPy、PyTorch 或数据集；此依赖文件不保证覆盖所有历史实验。
+这不是所有机器的必需设置；必须通过代理访问的环境应检查代理和证书，不关闭 TLS 证书校验。
 
-仓库不提供预生成权重。需要运行 serving 示例时，安装依赖后先执行 `python examples/create_serving_demo_model.py`，在本地生成 `model.json` 与 `weights.npz`。数据集按对应示例获取，运行结果保存在本地。
+## 5. 真实完整链路与固定提示词
 
-## 协作入口
+```powershell
+conda activate Tpytorch
+$runDir = 'runs/full-chain-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+python -m autopilot --real --default-policy allowed --run-dir $runDir
+```
 
-- [Master 与使用说明](docs/autopilot_implementation.md)
-- [调度器开发计划](docs/autopilot_scheduler_development_plan.md)
-- [GitHub 提交范围与协作说明](docs/github_repository_guide.md)
+出现“请描述任务”后输入本阶段固定提示词：
 
-后续从共同基线分别开发 Benchmark 和 Training Builder；合并前先约定并验证两者的输入输出接口。
+> 使用 CNN 完成小车转向回归，数据目录为 data/udacity/donkey_center，划分清单为 data/udacity/benchmark_split.json。启用 GPU 监控和算子优化，其余采用默认配置。
 
-## 文档与迁移记录
+- `--real` 才进入真实训练；不带它不是本次完整链路验收。
+- `--default-policy allowed` 明确允许补充默认配置，但不跳过冲突或不支持的请求检查。
+- 每次使用新的运行目录。当前不请求多卡、迁移学习或训练途中动态启用模块。
+- Reporter 默认生成模板报告，`generation.json` 中 `mode=template` 正常，不表示训练或其他模块使用 mock。
+- 在线配置生成可能存在差异。复现实验应保留实际 `training/config.json`，不能只记录提示词。
 
-参见 [文档导航](docs/README.md)；本次迁移的已知问题和验收边界见 [迁移问题记录](docs/migration/hytorch_migration_issues.md)。
+## 6. 查看结果与验收标准
+
+在同一 PowerShell 会话中执行：
+
+```powershell
+$acceptance = Get-Content "$runDir/workflow.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+$acceptance.status
+$acceptance.calls | Format-Table node_id, status
+$acceptance.report_input.training | Format-List
+$acceptance.report_input.resource_optimization | ConvertTo-Json -Depth 30
+Get-Content "$runDir/report/report.md" -Encoding UTF8
+```
+
+| 路径（相对本次运行目录） | 内容 |
+|---|---|
+| `master.json` | 意图识别及模块启用状态 |
+| `workflow.json` | 调度结果、模块调用与报告输入 |
+| `configuration_sources.json` | 配置来源 |
+| `training/config.json` | 实际训练配置 |
+| `training/metrics.jsonl`、`training/summary.json` | 指标与训练汇总 |
+| `training/artifacts/` | 图表、监控和优化产物 |
+| `training/artifacts/optimization/qualification.json` | 算子候选资格与过滤依据 |
+| `training/artifacts/optimization/experiments.json` | 基准/试验窗口、奖励及实际处置 |
+| `operator-memory.sqlite` | 当前真实工作流的策略历史及价值记录 |
+| `report/report.md`、`report/materials.json` | 报告正文与依据 |
+
+**主链路通过**：整体 `status=succeeded`，`benchmark`、`training_builder`、`training_build`、`training_runner`、`reporter` 均成功；训练 `status=completed`，轮数符合实际配置，指标有效且报告可读。Monitor 和优化循环由 Runner 内部调用，不要求它们单独出现在上述节点表中。
+
+**优化闭环单独验收**：监控窗口有足够有效采样，获得可比较的基准/试验窗口及有效奖励，实际执行路径与选中算子一致，保留/回退正确，Memory 记录与价值更新一致。流程成功不等于加速，负收益也可以是有效试验结果。
+
+### 当前状态与交接重点（2026-12-02）
+
+固定提示词实验已完成 10 轮真实训练，主链路通过。但该次每轮约 0.084 秒，短于监控采样间隔 0.2 秒；5 次优化尝试均因 `trial_guard_unavailable` 判为不可比较并回退。**这次完整链路实验尚未通过有效优化反馈验收。**
+
+接手工作的重点是调整实验负载或监控/评估窗口，验证有效奖励、价值更新和策略保留，再用重复实验评估稳定收益。不要把保护性回退直接当成算法故障。当前 Runner 的优化窗口固定为单轮，扩展多轮窗口需要实现，不能只修改提示词。更详细的既有测试和局部实验记录见 [算子优化验收说明](contracts/operator_optimization/acceptance.md)。
+
+## 7. 当前算子选择、奖励与价值更新
+
+本节对应 `autopilot/operator_optimization.py`、`operator_loop.py` 和 `strategy_evaluator.py` 的当前实现。选择和评价均由程序完成，不调用 LLM。算法采用 **softmax 价值抽样与均匀探索的混合策略**；当前没有使用 UCB 的置信上界或按访问次数计算探索奖励。
+
+### 候选空间与单项试验
+
+候选库为 `autopilot/profiles/operator_candidates.v1.json`，动作定义为 `a=(配置项, before, after)`。以下是实现库范围，不代表任意模型都可以选择全部实现：
+
+| 配置项 | 可选实现 | 生效前提 |
+|---|---|---|
+| `matmul` | `cupy`、`basic`、`blocked`、`shared` | 实际执行受支持的二维矩阵乘法/全连接路径 |
+| `conv` | `cupy`、`direct`、`im2col` | 存在受支持的 Conv2d 前向 |
+| `pool` | `cupy`、`native` | 存在最大池化前向 |
+| `col2im` | `cupy`、`native` | 反向计算实际调用 col2im |
+| `dweight` | `cupy`、`packed` | 存在卷积权重梯度计算 |
+| `relu_backward` | `original`、`fused` | 存在受支持的 ReLU 一阶反向 |
+
+运行时根据真实调用计数、GPU/FP32、形状约束、动态库及符号可用性过滤候选，并在隔离副本上验证输出、损失和梯度的一致性及目标路径生效。目标与当前实现相同、未验证或在当前运行/上下文中已因失败禁用的动作不参与选择。所有剩余动作合并成一个集合 `A_t`；为空则跳过本次优化。当前不搜索 tile 等底层参数，SGD native 更新也不在候选空间中。
+
+Runner 维护已接受配置 `C_t`。每个周期先运行基准窗口，再只更改一个配置项运行试验窗口，当前两个窗口各为一个完整训练轮次（`W=1`）。改动被保留后持续生效，下次试验基于新的已接受配置；回退仅撤销本次改动，保留此前接受的其他配置。同一配置项可以进一步替换实现，包括经验证后切回默认实现。
+
+### 历史上下文与选择概率
+
+Memory 按上下文 `k` 和动作 `a` 存储价值 `Q(k,a)` 与有效反馈次数 `N(k,a)`。上下文包含硬件、框架/算子版本、模型结构、输入规格、batch size、精度、优化器、Worker 数和当前完整算子配置。当前采用严格匹配；未匹配时 `Q=0, N=0`。接受改动后配置变化，可能进入新上下文，不能假定所有历史价值都能沿用。
+
+每次读取当前合法动作的 Q，先计算 softmax，再混入均匀探索：
+
+$$
+p_{\mathrm{soft}}(a\mid k)=\frac{\exp(Q(k,a)/\tau)}{\sum_{b\in A_t}\exp(Q(k,b)/\tau)}
+$$
+
+$$
+P(a\mid k)=(1-\epsilon)\,p_{\mathrm{soft}}(a\mid k)+\frac{\epsilon}{|A_t|}
+$$
+
+当前默认 `tau=0.1`、`epsilon=0.1`，按 P 随机抽取一项动作，而非直接取最大 Q。tau 越小越倾向高价值动作；epsilon 给所有合法动作保留探索机会。冷启动 Q 全为零时均匀抽样。程序先减最大 Q 再求指数以保证数值稳定。N 用于记录有效评价次数，当前不参与概率公式。
+
+### 奖励计算与保留条件
+
+令 `T_base` 为当前已接受配置的基准训练耗时，`T_trial` 为应用单项改动后的试验训练耗时：
+
+$$
+r=\frac{T_{\mathrm{base}}-T_{\mathrm{trial}}}{T_{\mathrm{base}}}
+$$
+
+例如 100 秒降至 92 秒，奖励为 `0.08`；增加到 105 秒，奖励为 `-0.05`。奖励表示相对耗时下降比例，并非通常定义的加速比 `T_base/T_trial`。
+
+计时在 GPU 同步边界间进行，覆盖训练阶段数据加载到优化器更新完成；预热和首次编译排除在外，验证、测试、绘图和报告不计入奖励窗口。评价前检查两个窗口完整且先后不重叠，工作量、batch size、Worker 数、数据与训练配置签名及计时范围一致，配置只有预期的一项变化，并确认算子正确、生效且无执行/数值异常。相邻轮次比较只是局部收益估计，仍可能受外部负载与训练状态变化影响。
+
+默认保留阈值 `delta=0.02`：可比试验 `r > 0.02` 才保留，否则回退。恰好 2% 也回退。收益不足阈值或为负，只要测量有效，仍用于价值更新。
+
+### 价值更新与异常处理
+
+在 Runner 实际执行保留/回退后，Evaluator 结算反馈，Memory 仅更新本次上下文及动作：
+
+$$
+Q_{\mathrm{new}}(k,a)=Q_{\mathrm{old}}(k,a)+\alpha\left[r-Q_{\mathrm{old}}(k,a)\right],\qquad N_{\mathrm{new}}(k,a)=N_{\mathrm{old}}(k,a)+1
+$$
+
+默认 `alpha=0.2`，即旧价值占 80%、本次奖励占 20%；这是固定步长更新，不是累计奖励的算术平均。例如初始 Q=0，观测 r=0.08 后 Q=0.016。其他动作的 Q、N 保持原值，后续选择重新根据 Q 计算概率。
+
+| 评价情况 | 处置与学习行为 |
+|---|---|
+| 可比较且收益超过阈值 | 保留改动，使用真实 r 更新 Q、N |
+| 可比较但收益不足或为负 | 回退本次改动，仍使用真实 r 更新 Q、N |
+| 采样不足、窗口不完整、工作量不一致等不可比较情况 | 回退，不生成奖励，不更新 Q、N |
+| 执行/数值失败、GPU 持续骤降等失败情况 | 不生成正常奖励，不更新 Q、N；在当前运行及上下文中禁用动作 |
+
+数值或执行故障会终止训练；当前没有自动检查点恢复。GPU 持续骤降触发回退并暂停本次运行后续探索。Memory 写入失败会标记 `memory_incomplete` 并停止后续探索。选择记录保存候选、Q/N 快照、概率和抽样结果；反馈保存窗口、奖励、建议与实际处置。结算按唯一选择编号去重，避免重复更新 Q。
+
+### GPU 利用率的作用
+
+GPU 利用率不参与候选排序、选择概率或奖励计算，仅作为异常保护。默认基准利用率至少 20% 时，若试验短窗口均值连续 3 次同时满足“相对下降超过 50%”和“绝对下降超过 20 个百分点”，判为持续骤降；当前每个短窗口使用两次采样。
+
+基准利用率低于 20% 时不满足骤降检测前提，可以继续进行其他条件均有效的耗时比较；所需监控数据缺失则不能伪造为零利用率，该次试验可能被判不可比较。本次完整链路中的 `trial_guard_unavailable` 就属于监控证据不足，不产生奖励或 Q 更新。
+
+## 8. 辅助测试入口
+
+无需在线模型的回归（模型响应使用可控替身）：
+
+```powershell
+python -m pytest -q tests/test_real_workflow.py tests/test_reporter.py tests/test_default_interaction_regression.py
+python -m pytest -q tests/test_operator_selection.py tests/test_strategy_evaluator.py tests/test_operator_loop.py
+```
+
+GPU 闭环测试还依赖本地数据、`runs/steering-final-check/config.json` 及 CUDA 环境，新机器可能跳过；`skipped` 不代表真实 GPU 验收通过。
+
+只验证在线 Master 或执行离线 mock：
+
+```powershell
+python -m autopilot --master-only
+python -m autopilot --demo --simulate-full
+```
+
+仓库不分发预生成权重。其他 serving/历史实验按其说明准备依赖、数据和模型。文档索引见 [docs/README.md](docs/README.md)，迁移问题见 [迁移记录](docs/migration/hytorch_migration_issues.md)。

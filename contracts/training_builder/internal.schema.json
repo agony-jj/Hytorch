@@ -6,163 +6,221 @@
   "additionalProperties": false,
   "properties": {
     "dataset": {
-      "description": "从 Benchmark 的定位信息解析到受支持的 Dataset",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "source": {
-          "description": "数据集来源与构造参数",
-          "oneOf": [
-            {
-              "description": "Spiral 组件",
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "type": {
-                  "const": "Spiral",
-                  "description": "注册组件名称"
-                },
-                "params": {
-                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {}
-                }
-              },
-              "required": [
-                "type",
-                "params"
-              ]
-            },
-            {
-              "description": "MNIST 组件",
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "type": {
-                  "const": "MNIST",
-                  "description": "注册组件名称"
-                },
-                "params": {
-                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {}
-                }
-              },
-              "required": [
-                "type",
-                "params"
-              ]
-            },
-            {
-              "description": "FashionMNIST 组件",
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "type": {
-                  "const": "FashionMNIST",
-                  "description": "注册组件名称"
-                },
-                "params": {
-                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+      "description": "?????????????",
+      "oneOf": [
+        {
+          "description": "从 Benchmark 的定位信息解析到受支持的 Dataset",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "description": "数据集来源与构造参数",
+              "oneOf": [
+                {
+                  "description": "Spiral 组件",
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "data_dir": {
-                      "description": "框架支持的本地数据目录",
-                      "type": "string",
-                      "minLength": 1
+                    "type": {
+                      "const": "Spiral",
+                      "description": "注册组件名称"
+                    },
+                    "params": {
+                      "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {}
                     }
                   },
                   "required": [
-                    "data_dir"
+                    "type",
+                    "params"
                   ]
-                }
-              },
-              "required": [
-                "type",
-                "params"
-              ]
-            },
-            {
-              "description": "SVHN 组件",
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "type": {
-                  "const": "SVHN",
-                  "description": "注册组件名称"
                 },
-                "params": {
-                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                {
+                  "description": "MNIST 组件",
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "data_dir": {
-                      "description": "框架支持的本地数据目录",
-                      "type": "string",
-                      "minLength": 1
+                    "type": {
+                      "const": "MNIST",
+                      "description": "注册组件名称"
+                    },
+                    "params": {
+                      "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {}
                     }
                   },
                   "required": [
-                    "data_dir"
+                    "type",
+                    "params"
                   ]
-                }
-              },
-              "required": [
-                "type",
-                "params"
-              ]
-            },
-            {
-              "description": "EMNIST 组件",
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "type": {
-                  "const": "EMNIST",
-                  "description": "注册组件名称"
                 },
-                "params": {
-                  "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                {
+                  "description": "FashionMNIST 组件",
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "data_dir": {
-                      "description": "框架支持的本地数据目录",
-                      "type": "string",
-                      "minLength": 1
+                    "type": {
+                      "const": "FashionMNIST",
+                      "description": "注册组件名称"
+                    },
+                    "params": {
+                      "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "data_dir": {
+                          "description": "框架支持的本地数据目录",
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "data_dir"
+                      ]
                     }
                   },
                   "required": [
-                    "data_dir"
+                    "type",
+                    "params"
+                  ]
+                },
+                {
+                  "description": "SVHN 组件",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "SVHN",
+                      "description": "注册组件名称"
+                    },
+                    "params": {
+                      "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "data_dir": {
+                          "description": "框架支持的本地数据目录",
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "data_dir"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ]
+                },
+                {
+                  "description": "EMNIST 组件",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "EMNIST",
+                      "description": "注册组件名称"
+                    },
+                    "params": {
+                      "description": "传给该组件的参数；省略可选键时使用框架默认值",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "data_dir": {
+                          "description": "框架支持的本地数据目录",
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "data_dir"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
                   ]
                 }
-              },
-              "required": [
-                "type",
-                "params"
               ]
+            },
+            "validation_fraction": {
+              "description": "从官方训练集留出的验证比例；0 表示关闭",
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 1
+            },
+            "num_classes": {
+              "description": "分类任务类别总数",
+              "type": "integer",
+              "minimum": 2
             }
+          },
+          "required": [
+            "source",
+            "validation_fraction",
+            "num_classes"
           ]
         },
-        "validation_fraction": {
-          "description": "从官方训练集留出的验证比例；0 表示关闭",
-          "type": "number",
-          "minimum": 0,
-          "exclusiveMaximum": 1
-        },
-        "num_classes": {
-          "description": "分类任务类别总数",
-          "type": "integer",
-          "minimum": 2
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "split"
+          ],
+          "properties": {
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "params"
+              ],
+              "properties": {
+                "type": {
+                  "const": "UdacityCenterFrames"
+                },
+                "params": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data_dir"
+                  ],
+                  "properties": {
+                    "data_dir": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            },
+            "split": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "path"
+              ],
+              "properties": {
+                "type": {
+                  "const": "driving_segment_manifest"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
         }
-      },
-      "required": [
-        "source",
-        "validation_fraction",
-        "num_classes"
       ]
     },
     "transforms": {
@@ -396,7 +454,10 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "pretrained": { "description": "使用框架自带预训练参数", "type": "boolean" }
+                "pretrained": {
+                  "description": "使用框架自带预训练参数",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -428,7 +489,10 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "pretrained": { "description": "使用框架自带预训练参数", "type": "boolean" }
+                "pretrained": {
+                  "description": "使用框架自带预训练参数",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -460,7 +524,10 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "pretrained": { "description": "使用框架自带预训练参数", "type": "boolean" }
+                "pretrained": {
+                  "description": "使用框架自带预训练参数",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -492,7 +559,10 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "pretrained": { "description": "使用框架自带预训练参数", "type": "boolean" }
+                "pretrained": {
+                  "description": "使用框架自带预训练参数",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -524,7 +594,10 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "pretrained": { "description": "使用框架自带预训练参数", "type": "boolean" }
+                "pretrained": {
+                  "description": "使用框架自带预训练参数",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -574,7 +647,10 @@
                     }
                   ]
                 },
-                "freeze_features": { "description": "冻结特征层", "type": "boolean" }
+                "freeze_features": {
+                  "description": "冻结特征层",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -624,7 +700,10 @@
                     }
                   ]
                 },
-                "freeze_features": { "description": "冻结特征层", "type": "boolean" }
+                "freeze_features": {
+                  "description": "冻结特征层",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -674,7 +753,10 @@
                     }
                   ]
                 },
-                "freeze_features": { "description": "冻结特征层", "type": "boolean" }
+                "freeze_features": {
+                  "description": "冻结特征层",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -683,6 +765,37 @@
             "name",
             "params"
           ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "name",
+            "params"
+          ],
+          "properties": {
+            "type": {
+              "const": "named"
+            },
+            "name": {
+              "const": "DonkeyNet",
+              "enum": [
+                "DonkeyNet"
+              ]
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dropout_rate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -1081,7 +1194,7 @@
         },
         "distributed_config": {
           "description": "单进程或 PS Agent 已校验的配置",
-          "oneOf": [
+          "anyOf": [
             {
               "description": "单进程",
               "type": "object",
@@ -1121,7 +1234,10 @@
           "type": "integer",
           "minimum": 1
         },
-        "test_after_fit": { "description": "训练后使用官方测试集评价当前权重", "type": "boolean" },
+        "test_after_fit": {
+          "description": "训练后使用官方测试集评价当前权重",
+          "type": "boolean"
+        },
         "early_stopping": {
           "description": "可选早停回调",
           "oneOf": [
@@ -1270,6 +1386,40 @@
                   "type",
                   "params"
                 ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "params"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "mae"
+                  },
+                  "params": {
+                    "type": "object",
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "params"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "rmse"
+                  },
+                  "params": {
+                    "type": "object",
+                    "additionalProperties": false
+                  }
+                }
               }
             ]
           },
@@ -1282,7 +1432,8 @@
             "description": "曲线",
             "enum": [
               "loss_epoch",
-              "accuracy_epoch"
+              "accuracy_epoch",
+              "steering_trace"
             ]
           },
           "minItems": 0,
@@ -1298,7 +1449,10 @@
               "type": "string",
               "minLength": 1
             },
-            "log_batches": { "description": "额外保存每个训练 batch 的指标", "type": "boolean" },
+            "log_batches": {
+              "description": "额外保存每个训练 batch 的指标",
+              "type": "boolean"
+            },
             "checkpoint": {
               "description": "可选权重保存策略",
               "oneOf": [
@@ -1331,7 +1485,10 @@
                       "type": "integer",
                       "minimum": 1
                     },
-                    "save_best_only": { "description": "仅保存最佳权重", "type": "boolean" }
+                    "save_best_only": {
+                      "description": "仅保存最佳权重",
+                      "type": "boolean"
+                    }
                   },
                   "required": [
                     "monitor",
@@ -1561,11 +1718,17 @@
                 "mean": {
                   "description": "均值",
                   "oneOf": [
-                    { "description": "均值", "type": "number" },
+                    {
+                      "description": "均值",
+                      "type": "number"
+                    },
                     {
                       "description": "均值",
                       "type": "array",
-                      "items": { "description": "通道值", "type": "number" },
+                      "items": {
+                        "description": "通道值",
+                        "type": "number"
+                      },
                       "minItems": 1
                     }
                   ]
@@ -1615,11 +1778,17 @@
                 "mean": {
                   "description": "均值",
                   "oneOf": [
-                    { "description": "均值", "type": "number" },
+                    {
+                      "description": "均值",
+                      "type": "number"
+                    },
                     {
                       "description": "均值",
                       "type": "array",
-                      "items": { "description": "通道值", "type": "number" },
+                      "items": {
+                        "description": "通道值",
+                        "type": "number"
+                      },
                       "minItems": 1
                     }
                   ]
@@ -1776,7 +1945,10 @@
                     }
                   ]
                 },
-                "fill": { "description": "填充值", "type": "number" }
+                "fill": {
+                  "description": "填充值",
+                  "type": "number"
+                }
               },
               "required": [
                 "size"
@@ -1975,7 +2147,10 @@
                   "type": "number",
                   "minimum": 0
                 },
-                "clip": { "description": "裁剪输出范围", "type": "boolean" }
+                "clip": {
+                  "description": "裁剪输出范围",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -2003,7 +2178,10 @@
                   "type": "number",
                   "minimum": 0
                 },
-                "clip": { "description": "裁剪输出范围", "type": "boolean" }
+                "clip": {
+                  "description": "裁剪输出范围",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -2044,7 +2222,10 @@
                   "minimum": 0,
                   "exclusiveMaximum": 1
                 },
-                "clip": { "description": "裁剪输出范围", "type": "boolean" }
+                "clip": {
+                  "description": "裁剪输出范围",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -2072,7 +2253,10 @@
                   "type": "number",
                   "minimum": 0
                 },
-                "clip": { "description": "裁剪输出范围", "type": "boolean" }
+                "clip": {
+                  "description": "裁剪输出范围",
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -2118,7 +2302,10 @@
                   "type": "number",
                   "exclusiveMinimum": 0
                 },
-                "value": { "description": "填充值", "type": "number" }
+                "value": {
+                  "description": "填充值",
+                  "type": "number"
+                }
               }
             }
           },
@@ -2156,7 +2343,10 @@
                   "type": "integer",
                   "minimum": 1
                 },
-                "nobias": { "description": "禁用偏置", "type": "boolean" }
+                "nobias": {
+                  "description": "禁用偏置",
+                  "type": "boolean"
+                }
               },
               "required": [
                 "out_size"
@@ -2255,7 +2445,10 @@
                     }
                   ]
                 },
-                "nobias": { "description": "禁用偏置", "type": "boolean" }
+                "nobias": {
+                  "description": "禁用偏置",
+                  "type": "boolean"
+                }
               },
               "required": [
                 "out_channels",
@@ -2626,7 +2819,10 @@
           "type": "integer",
           "minimum": 1
         },
-        "shuffle": { "description": "打乱样本", "type": "boolean" },
+        "shuffle": {
+          "description": "打乱样本",
+          "type": "boolean"
+        },
         "num_workers": {
           "description": "加载线程数；0 为同步",
           "type": "integer",

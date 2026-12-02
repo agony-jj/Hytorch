@@ -10,39 +10,103 @@
       "additionalProperties": false,
       "properties": {
         "distributed_config": {
-          "type": "object",
-          "description": "本次训练使用的 PS 分布式配置；Worker 数量在单次训练中固定。",
-          "additionalProperties": false,
-          "required": ["mode", "worker_count", "workers", "communication"],
-          "properties": {
-            "mode": {"const": "ps", "description": "分布式训练模式，初版固定为参数服务器模式。"},
-            "worker_count": {"type": "integer", "minimum": 1, "description": "本次训练使用的 Worker 数量，与 workers 列表数量一致。"},
-            "workers": {
-              "type": "array",
-              "minItems": 1,
-              "description": "各 Worker 及其 GPU 映射；初版每个 Worker 使用一张 GPU。",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["worker_id", "gpu_id"],
-                "description": "单个 Worker 的设备分配。",
-                "properties": {
-                  "worker_id": {"type": "integer", "minimum": 0, "description": "本次训练中的 Worker 编号。"},
-                  "gpu_id": {"type": "integer", "minimum": 0, "description": "运行环境中的可见 GPU 编号；设备查询与 Worker 需采用一致的编号规则。"}
+          "description": "Explicit single-process MVP or future PS configuration",
+          "oneOf": [
+            {
+              "type": "object",
+              "description": "本次训练使用的 PS 分布式配置；Worker 数量在单次训练中固定。",
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "worker_count",
+                "workers",
+                "communication"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "ps",
+                  "description": "分布式训练模式，初版固定为参数服务器模式。"
+                },
+                "worker_count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "本次训练使用的 Worker 数量，与 workers 列表数量一致。"
+                },
+                "workers": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "各 Worker 及其 GPU 映射；初版每个 Worker 使用一张 GPU。",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "worker_id",
+                      "gpu_id"
+                    ],
+                    "description": "单个 Worker 的设备分配。",
+                    "properties": {
+                      "worker_id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "本次训练中的 Worker 编号。"
+                      },
+                      "gpu_id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "运行环境中的可见 GPU 编号；设备查询与 Worker 需采用一致的编号规则。"
+                      }
+                    }
+                  }
+                },
+                "communication": {
+                  "type": "object",
+                  "description": "PS 通信配置或启动所需元信息；地址、端口等具体字段及生成时机待适配方案确定。",
+                  "additionalProperties": true
                 }
               }
             },
-            "communication": {"type": "object", "description": "PS 通信配置或启动所需元信息；地址、端口等具体字段及生成时机待适配方案确定。", "additionalProperties": true}
-          }
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "single",
+                  "description": "Single process; no parameter-server communication"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "additionalProperties": false
+            }
+          ]
         },
-        "selection_reason": {"type": "string", "minLength": 1, "description": "Worker 数量与设备分配的选择依据，供 Reporter 使用。"}
+        "selection_reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Worker 数量与设备分配的选择依据，供 Reporter 使用。"
+        }
       }
     }
   },
   "allOf": [
     {
-      "if": {"properties": {"status": {"const": "succeeded"}}},
-      "then": {"properties": {"payload": {"required": ["distributed_config", "selection_reason"]}}}
+      "if": {
+        "properties": {
+          "status": {
+            "const": "succeeded"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "distributed_config",
+              "selection_reason"
+            ]
+          }
+        }
+      }
     }
   ]
 }

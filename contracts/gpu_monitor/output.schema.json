@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$ref": "../common/agent_result.schema.json",
-  "description": "供 Runner 消费的采样窗口",
+  "description": "Runner 内部读取的采样窗口；扩展字段兼容旧 Mock，真实输出要求见 design.md。",
   "if": {
     "properties": {
       "status": {
@@ -27,7 +27,7 @@
           },
           "devices": {
             "type": "array",
-            "description": "按可见 GPU 编号统计；缺测字段省略",
+            "description": "按逻辑 CUDA 编号分卡统计，整卡指标包括其他进程；缺测字段省略。",
             "items": {
               "type": "object",
               "description": "设备窗口统计",
@@ -46,7 +46,58 @@
                 "memory_used_bytes": {
                   "type": "integer",
                   "minimum": 0,
-                  "description": "窗口峰值已用显存，字节"
+                  "description": "窗口有效采样中最大已用显存，字节；并非精确瞬时峰值。"
+                },
+                "gpu_uuid": {
+                  "type": "string",
+                  "description": "由运行时身份解析得到的物理 GPU UUID；无法获取时省略。",
+                  "minLength": 1
+                },
+                "sample_count": {
+                  "type": "integer",
+                  "description": "窗口内未跨阶段边界的采样尝试数，包括缺测采样。",
+                  "minimum": 0
+                },
+                "valid_samples": {
+                  "type": "object",
+                  "description": "两个核心指标各自的有效采样数，不得超过 sample_count。",
+                  "additionalProperties": false,
+                  "required": [
+                    "utilization_pct",
+                    "memory_used_bytes"
+                  ],
+                  "properties": {
+                    "utilization_pct": {
+                      "type": "integer",
+                      "description": "该指标参与统计的有效采样数。",
+                      "minimum": 0
+                    },
+                    "memory_used_bytes": {
+                      "type": "integer",
+                      "description": "该指标参与统计的有效采样数。",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "quality": {
+                  "type": "string",
+                  "description": "窗口质量，按 design.md 的数量及完整性规则由程序判断。",
+                  "enum": [
+                    "ok",
+                    "partial",
+                    "insufficient",
+                    "unavailable"
+                  ]
+                },
+                "errors": {
+                  "type": "array",
+                  "description": "本设备的采集错误或缺测说明，无错误时为空。",
+                  "items": {
+                    "type": "string",
+                    "description": "具体原因，不包含凭据。",
+                    "minLength": 1
+                  },
+                  "uniqueItems": true
                 }
               },
               "required": [
@@ -62,6 +113,56 @@
               "type": "string",
               "minLength": 1,
               "description": "事件标识"
+            }
+          },
+          "window": {
+            "type": "object",
+            "description": "窗口元信息，为兼容旧 Mock 保留为可选字段。",
+            "additionalProperties": false,
+            "required": [
+              "window_id",
+              "start_elapsed_s",
+              "end_elapsed_s",
+              "phase",
+              "complete",
+              "sample_interval_s"
+            ],
+            "properties": {
+              "window_id": {
+                "type": "string",
+                "description": "本次运行内唯一窗口标识。",
+                "minLength": 1
+              },
+              "start_elapsed_s": {
+                "type": "number",
+                "description": "相对会话单调时钟起点的开始秒数，包含此边界。",
+                "minimum": 0
+              },
+              "end_elapsed_s": {
+                "type": "number",
+                "description": "结束秒数，不含此边界；程序校验大于开始时间。",
+                "minimum": 0
+              },
+              "phase": {
+                "type": "string",
+                "description": "窗口所属执行阶段；比较窗口仅使用 train。",
+                "enum": [
+                  "train",
+                  "validation",
+                  "test",
+                  "warmup",
+                  "other"
+                ]
+              },
+              "complete": {
+                "type": "boolean",
+                "description": "是否完整计划窗口；中断时为 false。"
+              },
+              "sample_interval_s": {
+                "type": "number",
+                "description": "会话配置的采样周期，单位秒。",
+                "exclusiveMinimum": 0
+              }
             }
           }
         },

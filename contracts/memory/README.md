@@ -1,5 +1,7 @@
 # Memory 接口
 
+真实算子选择的 Q/N 与审计记录新增 OperatorMemory（SQLite），详见 [阶段二说明](../operator_optimization/stage2.md)。下方为旧 Mock 协议示例；真实结算目前通过 record_feedback 调用，后续 Evaluator 接入时转换，不将两套记录格式直接混写。
+
 Operator 按 workload_key 查询历史。Evaluator 在收到实际处置结果后提交写入，Memory 返回持久化确认。写入失败由 Runner 标记历史不完整。
 
 ## 输入示例

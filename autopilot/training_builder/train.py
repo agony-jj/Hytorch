@@ -62,8 +62,18 @@ class TrainingProgram:
 
 def _check_sections(config):
     outputs = config["outputs"]
-    has_validation = config["dataset"]["validation_fraction"] > 0
+    has_validation = "split" in config["dataset"] or config["dataset"]["validation_fraction"] > 0
     has_accuracy = any(item["type"] == "accuracy" for item in outputs["metrics"])
+    if config["dataset"]["source"]["type"] == "UdacityCenterFrames":
+        if config["loss"]["type"] != "mean_square_error":
+            raise ValueError("steering_regression requires mean_square_error")
+        if any(item["type"] not in ("mae", "rmse") for item in outputs["metrics"]):
+            raise ValueError("steering_regression requires regression metrics")
+        if "accuracy_epoch" in outputs["visualization"] or config["transforms"]["batch_augmentation"]:
+            raise ValueError("steering_regression cannot use classification curves or batch augmentation")
+        geometry = {"RandomHorizontalFlip", "RandomVerticalFlip", "RandomRotate90", "RandomShift", "RandomCrop"}
+        if any(step["type"] in geometry for step in config["transforms"]["train"]):
+            raise ValueError("Steering geometric augmentation requires paired label adaptation")
     if outputs["visualization"] and not has_validation:
         raise ValueError("outputs.visualization requires a validation split for paired curves")
     for callback in (config["training"]["early_stopping"], outputs["artifacts"]["checkpoint"]):
@@ -87,7 +97,7 @@ def _check_sections(config):
 def build_training_program(config: TrainingConfig, *, run_dir: Path) -> TrainingProgram:
     """Assemble an already validated config. Runner owns execution."""
     _check_sections(config)
-    classes = config["dataset"]["num_classes"]
+    classes = config["dataset"].get("num_classes")
     runtime = loaders.resolve_runtime(config["runtime"])
     transforms = loaders.build_transforms(config["transforms"], num_classes=classes)
     datasets = loaders.build_datasets(config["dataset"], transforms=transforms, seed=config["runtime"]["seed"])
@@ -106,6 +116,8 @@ def build_training_program(config: TrainingConfig, *, run_dir: Path) -> Training
 def main(argv=None, *, runner=None) -> int:
     parser = argparse.ArgumentParser(description="从 Training Builder 内部配置装配训练程序")
     parser.add_argument("--config", type=Path, required=True, help="完整训练配置 JSON")
+    parser.add_argument('--gpu-monitor', action='store_true', help='Enable GPU resource monitoring')
+    parser.add_argument('--operator-optimization', action='store_true')
     parser.add_argument("--run-dir", type=Path, help="本次运行的独立产物目录")
     parser.add_argument("--check-config", action="store_true", help="只校验配置结构")
     args = parser.parse_args(argv)
@@ -122,8 +134,8 @@ def main(argv=None, *, runner=None) -> int:
 
             runner = TrainingRunner()
         off = {"activation": "off", "context_summary": "", "evidence": [], "trigger": None}
-        outcome = runner.run(program, {"run_id": run_id, "gpu_monitor": off.copy(),
-                                       "operator_optimization": off.copy()})
+        outcome = runner.run(program, {"run_id": run_id, "gpu_monitor": dict(off, activation='on' if args.gpu_monitor or args.operator_optimization else 'off'),
+                                       "operator_optimization": dict(off,activation='on' if args.operator_optimization else 'off')})
         print(json.dumps(outcome, ensure_ascii=False, indent=2))
         if outcome["status"] == "failed":
             print(outcome["error"], file=sys.stderr)

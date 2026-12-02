@@ -54,6 +54,8 @@ _EXTRACTION_PROMPT = """你是 Hytorch Benchmark 的需求提取器，只返回 
 requirements 只可包含 task、dataset、metrics、visualization。省略用户未指定的字段。
 task 可包含语义归一化后的 type 和 description。根据明确目标可识别任务类型。
 dataset 格式为 {source:{type,params},validation_fraction,num_classes,split:{type,path}}。
+注册数据集标识为 MNIST 和 UdacityCenterFrames。Udacity 中心相机数据使用 UdacityCenterFrames，
+对应 task.type=steering_regression；手写数字识别使用 image_classification。标识必须保持注册拼写。
 只提取用户明确给出的数据集、路径和切分要求。目录使用 source.params.data_dir。
 将百分比写为小数，将明确关闭验证集写为 validation_fraction=0。
 用户指定驾驶分段清单时，split.type 使用 driving_segment_manifest，path 保留原文路径。
@@ -357,7 +359,7 @@ def _extract_requirements(context: TaskContext, model: SemanticModel) -> tuple[d
         "profiles": profiles,
     }
     messages = [
-        {"role": "system", "content": _EXTRACTION_PROMPT},
+        {"role": "system", "content": _EXTRACTION_PROMPT + '\n默认许可只交给后续程序补全，绝不是指标的原文证据。即使 default_policy=allowed，也不得自行选择 mae/rmse/accuracy。用户没有明确指定指标或图表时，必须同时省略 requirements 和 evidence 中的 metrics/visualization 键，不要输出空证据数组。只有用户明确关闭时才可输出空配置数组，且仍需提供关闭要求的原文证据。'},
         {"role": "user", "content": json.dumps(request, ensure_ascii=False)},
     ]
     for attempt in range(2):
@@ -369,7 +371,7 @@ def _extract_requirements(context: TaskContext, model: SemanticModel) -> tuple[d
                 raise _InvalidRequirements(f"Benchmark 需求提取响应无效：{exc}") from exc
             if isinstance(response, str) and response:
                 messages.append({"role": "assistant", "content": response[:8000]})
-            messages.append({"role": "user", "content": f"上次输出无效：{exc}。依据原文重新输出完整 JSON。"})
+            messages.append({"role": "user", "content": f"上次输出无效：{exc}。依据原文重新输出完整 JSON。若指标/图表来自你的推荐或默认值而非用户原话，删除对应 requirements 和 evidence 字段，交给程序按默认许可补全；不得编造证据。"})
 
 
 def run_benchmark(context: TaskContext, model: SemanticModel) -> AgentResult:

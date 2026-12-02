@@ -1,0 +1,113 @@
+{
+  "schema_version": "1.0",
+  "groups": [
+    {
+      "prerequisite": "linear_matmul",
+      "operator": "matmul",
+      "implementations": {
+        "cupy": {
+          "symbols": []
+        },
+        "basic": {
+          "symbols": [
+            "hy_gemm"
+          ]
+        },
+        "blocked": {
+          "symbols": [
+            "hy_gemm"
+          ]
+        },
+        "shared": {
+          "symbols": [
+            "hy_gemm"
+          ]
+        }
+      }
+    },
+    {
+      "prerequisite": "conv2d_forward",
+      "operator": "conv",
+      "implementations": {
+        "cupy": {
+          "symbols": []
+        },
+        "direct": {
+          "symbols": [
+            "hy_conv"
+          ]
+        },
+        "im2col": {
+          "symbols": [
+            "hy_im2col",
+            "hy_gemm",
+            "hy_conv_pack"
+          ]
+        }
+      }
+    },
+    {
+      "prerequisite": "max_pool_forward",
+      "operator": "pool",
+      "implementations": {
+        "cupy": {
+          "symbols": []
+        },
+        "native": {
+          "symbols": [
+            "hy_pool"
+          ]
+        }
+      }
+    },
+    {
+      "prerequisite": "col2im_backward",
+      "operator": "col2im",
+      "implementations": {
+        "cupy": {
+          "symbols": []
+        },
+        "native": {
+          "symbols": [
+            "hy_col2im"
+          ]
+        }
+      }
+    },
+    {
+      "prerequisite": "conv_weight_gradient",
+      "operator": "dweight",
+      "implementations": {
+        "cupy": {
+          "symbols": []
+        },
+        "packed": {
+          "symbols": [
+            "hy_im2col"
+          ]
+        }
+      }
+    },
+    {
+      "prerequisite": "relu_backward",
+      "operator": "relu_backward",
+      "implementations": {
+        "original": {
+          "symbols": []
+        },
+        "fused": {
+          "symbols": [
+            "hy_relu_backward"
+          ]
+        }
+      }
+    }
+  ],
+  "excluded": {
+    "SGD.backend": "sgd_multi always returns False"
+  },
+  "fixed": {
+    "tile": 16,
+    "metadata_cache": false
+  }
+}

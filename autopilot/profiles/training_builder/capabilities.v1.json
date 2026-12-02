@@ -2,33 +2,262 @@
   "version": "1.0",
   "scope": "Training Builder 当前可装配的分类训练组件。登记表示有加载路径；具体组合仍需校验输入形状、输出类别及设备。",
   "parameter_schema": "../../../contracts/training_builder/internal.schema.json",
-  "benchmark_task_types": ["image_classification"],
+  "benchmark_task_types": [
+    "image_classification",
+    "steering_regression"
+  ],
   "dataset": {
-    "Spiral": {"sample_shape": [2], "num_classes": 3, "input_kind": "vector_float", "usage": "离线组件测试样例"},
-    "MNIST": {"sample_shape": [1, 28, 28], "num_classes": 10, "input_kind": "image_uint8"},
-    "FashionMNIST": {"sample_shape": [1, 28, 28], "num_classes": 10, "input_kind": "image_uint8", "required_params": ["data_dir"]},
-    "EMNIST": {"sample_shape": [1, 28, 28], "num_classes": 47, "input_kind": "image_uint8", "variant": "balanced", "required_params": ["data_dir"]},
-    "SVHN": {"sample_shape": [3, 32, 32], "num_classes": 10, "input_kind": "image_uint8", "required_params": ["data_dir"]}
+    "Spiral": {
+      "sample_shape": [
+        2
+      ],
+      "num_classes": 3,
+      "input_kind": "vector_float",
+      "usage": "离线组件测试样例"
+    },
+    "MNIST": {
+      "sample_shape": [
+        1,
+        28,
+        28
+      ],
+      "num_classes": 10,
+      "input_kind": "image_uint8"
+    },
+    "FashionMNIST": {
+      "sample_shape": [
+        1,
+        28,
+        28
+      ],
+      "num_classes": 10,
+      "input_kind": "image_uint8",
+      "required_params": [
+        "data_dir"
+      ]
+    },
+    "EMNIST": {
+      "sample_shape": [
+        1,
+        28,
+        28
+      ],
+      "num_classes": 47,
+      "input_kind": "image_uint8",
+      "variant": "balanced",
+      "required_params": [
+        "data_dir"
+      ]
+    },
+    "SVHN": {
+      "sample_shape": [
+        3,
+        32,
+        32
+      ],
+      "num_classes": 10,
+      "input_kind": "image_uint8",
+      "required_params": [
+        "data_dir"
+      ]
+    },
+    "UdacityCenterFrames": {
+      "sample_shape": [
+        3,
+        66,
+        200
+      ],
+      "num_classes": null,
+      "input_kind": "steering_preprocessed",
+      "required_params": [
+        "data_dir"
+      ]
+    }
   },
   "transforms": {
-    "train_or_eval": ["ToArray", "ToPIL", "Convert", "Resize", "CenterCrop", "Normalize", "Standardize", "Flatten", "AsType", "ToInt", "Pad"],
-    "train_only": ["RandomHorizontalFlip", "RandomVerticalFlip", "RandomRotate90", "RandomCrop", "RandomShift", "RandomBrightness", "RandomContrast", "ColorJitter", "RandomGaussianNoise", "RandomErasing"],
-    "batch": ["MixUp", "CutMix"],
-    "constraints": ["批增强限 CPU，使用软标签交叉熵。CutMix 需要图像批次。"]
+    "train_or_eval": [
+      "ToArray",
+      "ToPIL",
+      "Convert",
+      "Resize",
+      "CenterCrop",
+      "Normalize",
+      "Standardize",
+      "Flatten",
+      "AsType",
+      "ToInt",
+      "Pad"
+    ],
+    "train_only": [
+      "RandomHorizontalFlip",
+      "RandomVerticalFlip",
+      "RandomRotate90",
+      "RandomCrop",
+      "RandomShift",
+      "RandomBrightness",
+      "RandomContrast",
+      "ColorJitter",
+      "RandomGaussianNoise",
+      "RandomErasing"
+    ],
+    "batch": [
+      "MixUp",
+      "CutMix"
+    ],
+    "constraints": [
+      "批增强限 CPU，使用软标签交叉熵。CutMix 需要图像批次。"
+    ]
   },
-  "dataloader": {"splits": ["train", "eval"], "parameters": ["batch_size", "shuffle", "num_workers", "prefetch_factor"]},
+  "dataloader": {
+    "splits": [
+      "train",
+      "eval"
+    ],
+    "parameters": [
+      "batch_size",
+      "shuffle",
+      "num_workers",
+      "prefetch_factor"
+    ]
+  },
   "model": {
     "named": {
-      "MLP": {"family": "mlp", "input": "扁平特征", "head": "fc_output_sizes 末项等于类别数", "activations": ["relu", "sigmoid_simple"]},
-      "fixed_head_cnn": {"names": ["VGG16", "ResNet50", "ResNet101", "ResNet152"], "family": "cnn", "num_classes": 1000},
-      "model_zoo": {"names": ["alexnet", "vgg11", "vgg16"], "family": "cnn", "sample_shape": [3, 224, 224], "parameters": ["num_classes", "weights", "freeze_features"]}
+      "MLP": {
+        "family": "mlp",
+        "input": "扁平特征",
+        "head": "fc_output_sizes 末项等于类别数",
+        "activations": [
+          "relu",
+          "sigmoid_simple"
+        ]
+      },
+      "fixed_head_cnn": {
+        "names": [
+          "VGG16",
+          "ResNet50",
+          "ResNet101",
+          "ResNet152"
+        ],
+        "family": "cnn",
+        "num_classes": 1000
+      },
+      "model_zoo": {
+        "names": [
+          "alexnet",
+          "vgg11",
+          "vgg16"
+        ],
+        "family": "cnn",
+        "sample_shape": [
+          3,
+          224,
+          224
+        ],
+        "parameters": [
+          "num_classes",
+          "weights",
+          "freeze_features"
+        ]
+      },
+      "DonkeyNet": {
+        "family": "cnn",
+        "sample_shape": [
+          3,
+          66,
+          200
+        ],
+        "output_width": 1,
+        "task": "steering_regression",
+        "parameters": [
+          "dropout_rate"
+        ]
+      }
     },
-    "sequential": {"layers": ["Linear", "Conv2d", "BatchNorm", "BatchNorm2d", "Dropout", "Dropout2d", "relu", "flatten", "pooling", "average_pooling"], "family_rule": "含 Conv2d 的分类器归入 cnn；由全连接层及其激活、归一化或 dropout 构成的分类器归入 mlp。"},
-    "unavailable": {"SqueezeNet": "框架前向函数为空", "LSTM": "当前加载器未注册循环层或 LSTM 模型", "Transformer": "当前加载器未注册 Transformer"}
+    "sequential": {
+      "layers": [
+        "Linear",
+        "Conv2d",
+        "BatchNorm",
+        "BatchNorm2d",
+        "Dropout",
+        "Dropout2d",
+        "relu",
+        "flatten",
+        "pooling",
+        "average_pooling"
+      ],
+      "family_rule": "含 Conv2d 的分类器归入 cnn；由全连接层及其激活、归一化或 dropout 构成的分类器归入 mlp。"
+    },
+    "unavailable": {
+      "SqueezeNet": "框架前向函数为空",
+      "LSTM": "当前加载器未注册循环层或 LSTM 模型",
+      "Transformer": "当前加载器未注册 Transformer"
+    }
   },
-  "loss": {"types": ["softmax_cross_entropy", "softmax_cross_entropy_soft_label", "mean_square_error", "sigmoid_cross_entropy", "binary_cross_entropy"], "regularization": ["l1", "l2"]},
-  "optimizer": {"algorithms": ["SGD", "MomentumSGD", "AdaGrad", "AdaDelta", "Adam", "AdamW"], "hooks": ["WeightDecay", "ClipGrad"]},
-  "runtime": {"devices": ["cpu", "cuda"], "precision": ["float32"], "distributed_modes": ["single"], "ps": "已定义接口，多 Worker 执行适配尚未接入"},
-  "training": {"fields": ["epochs", "test_after_fit", "early_stopping"]},
-  "outputs": {"metrics": ["accuracy", "top_k_accuracy", "precision_recall_f1"], "visualization": ["loss_epoch", "accuracy_epoch"], "artifacts": ["root_dir", "log_batches", "checkpoint"]}
+  "loss": {
+    "types": [
+      "softmax_cross_entropy",
+      "softmax_cross_entropy_soft_label",
+      "mean_square_error",
+      "sigmoid_cross_entropy",
+      "binary_cross_entropy"
+    ],
+    "regularization": [
+      "l1",
+      "l2"
+    ]
+  },
+  "optimizer": {
+    "algorithms": [
+      "SGD",
+      "MomentumSGD",
+      "AdaGrad",
+      "AdaDelta",
+      "Adam",
+      "AdamW"
+    ],
+    "hooks": [
+      "WeightDecay",
+      "ClipGrad"
+    ]
+  },
+  "runtime": {
+    "devices": [
+      "cpu",
+      "cuda"
+    ],
+    "precision": [
+      "float32"
+    ],
+    "distributed_modes": [
+      "single"
+    ],
+    "ps": "已定义接口，多 Worker 执行适配尚未接入"
+  },
+  "training": {
+    "fields": [
+      "epochs",
+      "test_after_fit",
+      "early_stopping"
+    ]
+  },
+  "outputs": {
+    "metrics": [
+      "accuracy",
+      "top_k_accuracy",
+      "precision_recall_f1",
+      "mae",
+      "rmse"
+    ],
+    "visualization": [
+      "loss_epoch",
+      "accuracy_epoch",
+      "steering_trace"
+    ],
+    "artifacts": [
+      "root_dir",
+      "log_batches",
+      "checkpoint"
+    ]
+  }
 }

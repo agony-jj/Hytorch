@@ -270,6 +270,8 @@ class MatMul(Function):
     def forward(self, x, w):
         from hytorch.backends.cuda.runtime import selected, gemm, current_config
         mode = selected("matmul", x) if self.native else None
+        from hytorch.backends.cuda.runtime import _counts
+        _counts['path_matmul_' + (mode or 'default') + ('_forward' if self.native else '_gradient')] += 1
         if mode is not None:
             return gemm(x, w, variant=mode, tile=current_config()["tile"])
         y = x.dot(w)   # 矩阵的乘法运算，其中包括：向量内积、多维矩阵乘法、矩阵与向量的乘法。
@@ -330,6 +332,8 @@ class Linear(Function):
     def forward(self, x, W, b):
         from hytorch.backends.cuda.runtime import selected, gemm, current_config
         mode = selected("matmul", x)
+        from hytorch.backends.cuda.runtime import _counts
+        _counts['path_linear_' + (mode or 'default')] += 1
         y = (x.dot(W) if mode is None else
              gemm(x, W, variant=mode, tile=current_config()["tile"]))
         if b is not None:
@@ -389,6 +393,7 @@ class ReLU(Function):
                 return hytorch.Variable(rt.relu_backward(x.data, gy.data))
             rt._counts["relu_backward_fallback_cpu_or_dtype"] += 1
         mask = x.data > 0
+        rt._counts['path_relu_backward_default'] += 1
         gx = gy * mask
         return gx
 

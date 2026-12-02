@@ -85,6 +85,12 @@ def _benchmark_config(payload, capabilities):
         raise ConfigurationError("upstream_invalid", ["benchmark.dataset.source"])
     profile = capabilities["dataset"][source["type"]]
     source = {"type": source["type"], "params": source.get("params", {})}
+    if task["type"] == "steering_regression":
+        if source["type"] != "UdacityCenterFrames":
+            raise ConfigurationError("upstream_invalid", ["steering_regression 数据源必须为 UdacityCenterFrames"])
+        return {"dataset": deepcopy(data), "outputs": {
+            "metrics": deepcopy(payload["metrics"]),
+            "visualization": [x["type"] for x in payload["visualization"]]}}, profile
     if not isinstance(source["params"], dict):
         raise ConfigurationError("upstream_invalid", ["benchmark.dataset.source.params 必须为对象"])
     missing = [f"benchmark.dataset.source.params.{key}" for key in profile.get("required_params", [])
@@ -143,6 +149,8 @@ def _model_family(model, capabilities, classes):
         width = next((layer["params"].get("out_size") for layer in reversed(layers)
                       if layer["type"] == "Linear"), None)
         family = "cnn" if any(layer["type"] == "Conv2d" for layer in layers) else "mlp"
+    elif model["name"] == "DonkeyNet":
+        width, family = 1, "cnn"
     elif model["name"] == "MLP":
         width = model["params"]["fc_output_sizes"][-1]
         family = "mlp"
@@ -151,7 +159,7 @@ def _model_family(model, capabilities, classes):
                  if model["name"] in named["model_zoo"]["names"]
                  else named["fixed_head_cnn"]["num_classes"])
         family = "cnn"
-    if width != classes:
+    if width != (1 if classes is None else classes):
         raise ConfigurationError("incompatible", [f"model 分类头应输出 {classes} 个类别"])
     return family
 
@@ -159,6 +167,8 @@ def _model_family(model, capabilities, classes):
 def _check_input_shape(model, shape):
     if model["type"] == "named":
         name = model["name"]
+        if name == "DonkeyNet" and shape == (3, 66, 200):
+            return
         if name == "MLP" and len(shape) == 1:
             return
         if name in {"alexnet", "vgg11", "vgg16", "VGG16"} and shape == (3, 224, 224):
@@ -343,7 +353,9 @@ class ConfigurationBuilder:
         transforms = config["transforms"]
         if "batch_augmentation" in transforms or allowed:
             encoding = "mixed_class_probabilities" if transforms.get("batch_augmentation") else "class_index"
-            fill("loss.type", self.defaults["classification_loss"][encoding], f"label_mapping:{encoding}")
+            loss = ("mean_square_error" if profile["num_classes"] is None
+                    else self.defaults["classification_loss"][encoding])
+            fill("loss.type", loss, f"label_mapping:{encoding}")
         if allowed:
             if transforms.get("batch_augmentation"):
                 fill("runtime.device", "cpu", "batch_augmentation_requirement")
@@ -369,6 +381,8 @@ class ConfigurationBuilder:
             for path, value in fixed.items():
                 if path != "runtime.distributed_config":
                     for leaf, item in _leaves(value, path):
+                        if leaf == "outputs.artifacts.checkpoint" and profile["num_classes"] is None:
+                            item = {"monitor": "val_loss", "mode": "min", "every": 1, "save_best_only": True}
                         fill(leaf, item, "fixed_default")
 
         schema = deepcopy(self.internal)

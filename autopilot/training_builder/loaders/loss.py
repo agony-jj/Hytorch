@@ -14,9 +14,9 @@ def build_loss(loss_cfg, *, model, num_classes):
         targets = targets.data if isinstance(targets, Variable) else targets
         # The v1 dataset contract supplies class indices. Elementwise losses
         # consume one target per class; the hard softmax loss consumes indices.
-        if predictions.ndim != 2 or predictions.shape[1] != num_classes:
+        if predictions.ndim != 2 or predictions.shape[1] != (1 if num_classes is None else num_classes):
             raise ValueError(f"model output {predictions.shape} must have {num_classes} class scores per sample")
-        if name != "softmax_cross_entropy" and targets.ndim == 1:
+        if num_classes is not None and name != "softmax_cross_entropy" and targets.ndim == 1:
             xp = cuda.get_array_module(targets)
             targets = xp.eye(num_classes, dtype=predictions.dtype)[targets]
         if name != "softmax_cross_entropy" and targets.shape != predictions.shape:
