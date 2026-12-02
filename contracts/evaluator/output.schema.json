@@ -12,50 +12,226 @@
   "then": {
     "properties": {
       "payload": {
-        "type": "object",
-        "description": "可比窗口的策略评价",
-        "properties": {
-          "metric": {
-            "type": "string",
-            "minLength": 1,
-            "description": "比较指标"
-          },
-          "before": {
-            "type": "number",
-            "description": "基线窗口指标"
-          },
-          "after": {
-            "type": "number",
-            "description": "应用后窗口指标"
-          },
-          "direction": {
-            "enum": [
-              "maximize",
-              "minimize"
+        "description": "Legacy mock payload or v2 real evaluation",
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "可比窗口的策略评价",
+            "properties": {
+              "metric": {
+                "type": "string",
+                "minLength": 1,
+                "description": "比较指标"
+              },
+              "before": {
+                "type": "number",
+                "description": "基线窗口指标"
+              },
+              "after": {
+                "type": "number",
+                "description": "应用后窗口指标"
+              },
+              "direction": {
+                "enum": [
+                  "maximize",
+                  "minimize"
+                ],
+                "description": "优化方向"
+              },
+              "reward": {
+                "type": "number",
+                "description": "按评价规则得到的奖励"
+              },
+              "decision": {
+                "enum": [
+                  "keep",
+                  "rollback"
+                ],
+                "description": "交给 Runner 的建议"
+              }
+            },
+            "required": [
+              "metric",
+              "before",
+              "after",
+              "direction",
+              "reward",
+              "decision"
             ],
-            "description": "优化方向"
+            "additionalProperties": false
           },
-          "reward": {
-            "type": "number",
-            "description": "按评价规则得到的奖励"
-          },
-          "decision": {
-            "enum": [
-              "keep",
-              "rollback"
+          {
+            "type": "object",
+            "description": "Real evaluation payload",
+            "properties": {
+              "schema_version": {
+                "type": "string",
+                "description": "schema_version",
+                "const": "2.0"
+              },
+              "selection_id": {
+                "type": "string",
+                "description": "selection_id",
+                "minLength": 1
+              },
+              "evaluation_status": {
+                "type": "string",
+                "description": "evaluation_status",
+                "enum": [
+                  "comparable",
+                  "incomparable",
+                  "failed"
+                ]
+              },
+              "metric": {
+                "type": "string",
+                "description": "metric",
+                "const": "completed_train_time_s"
+              },
+              "direction": {
+                "type": "string",
+                "description": "direction",
+                "const": "minimize"
+              },
+              "decision": {
+                "type": "string",
+                "description": "decision",
+                "enum": [
+                  "keep",
+                  "rollback",
+                  "abort"
+                ]
+              },
+              "before": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "before"
+              },
+              "after": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "after"
+              },
+              "reward": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "reward"
+              },
+              "reasons": {
+                "type": "array",
+                "description": "Reasons for failed or incomparable evaluation",
+                "items": {
+                  "type": "string",
+                  "description": "Reason identifier"
+                }
+              },
+              "policy": {
+                "type": "object",
+                "description": "Evaluation parameters",
+                "properties": {
+                  "window_epochs": {
+                    "type": "integer",
+                    "description": "Number of full epochs",
+                    "minimum": 1
+                  },
+                  "delta": {
+                    "type": "number",
+                    "description": "Acceptance threshold",
+                    "minimum": 0,
+                    "exclusiveMaximum": 1
+                  },
+                  "alpha": {
+                    "type": "number",
+                    "description": "Q update rate",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "window_epochs",
+                  "delta",
+                  "alpha"
+                ],
+                "additionalProperties": false
+              },
+              "baseline": {
+                "$ref": "window.schema.json",
+                "description": "baseline measurement"
+              },
+              "trial": {
+                "$ref": "window.schema.json",
+                "description": "trial measurement"
+              }
+            },
+            "required": [
+              "schema_version",
+              "selection_id",
+              "evaluation_status",
+              "metric",
+              "direction",
+              "decision",
+              "before",
+              "after",
+              "reward",
+              "reasons",
+              "policy",
+              "baseline",
+              "trial"
             ],
-            "description": "交给 Runner 的建议"
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "evaluation_status": {
+                      "const": "comparable"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "reward": {
+                      "type": "number"
+                    },
+                    "before": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "after": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "decision": {
+                      "enum": [
+                        "keep",
+                        "rollback"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "reward": {
+                      "type": "null"
+                    },
+                    "decision": {
+                      "enum": [
+                        "rollback",
+                        "abort"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
           }
-        },
-        "required": [
-          "metric",
-          "before",
-          "after",
-          "direction",
-          "reward",
-          "decision"
-        ],
-        "additionalProperties": false
+        ]
       }
     }
   }

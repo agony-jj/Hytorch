@@ -183,6 +183,11 @@
       "type": "object",
       "description": "监控和优化事实",
       "properties": {
+        "monitor_errors": {
+          "type": "array",
+          "description": "监控会话或清理过程的错误，训练仍可完成。",
+          "items": {"type": "string"}
+        },
         "status": {
           "enum": [
             "completed",

@@ -1,6 +1,8 @@
 # 算子优化模块初版决策设计
 
-本方案定义 Operator Optimization Agent、Strategy Evaluator、GPU Monitor、Runner 与 Memory 在单项算子试验中的协作方式。当前版本为待实现设计，现有接口示例仍使用 mock 候选 A/B。接口字段将在实现阶段与本方案对齐。
+本方案定义 Operator Optimization Agent、Strategy Evaluator、GPU Monitor、Runner 与 Memory 在单项算子试验中的协作方式。单卡闭环已实现，实际边界、参数和测试见 [阶段四、五验收](acceptance.md)。旧 A/B 示例仅为 Mock 兼容说明。
+
+源码核查后的候选范围及切换规则见 [阶段一核查](candidates.md)。该核查修正早期设想：当前 SGD native 更新入口固定回退，暂不进入有效候选集。
 
 ## 1. 决策目标与基本规则
 
@@ -24,7 +26,7 @@
 | col2im_backward | 实际反向路径需要 col2im，例如卷积输入梯度或池化梯度 | col2im | cupy、native |
 | conv_weight_gradient | 存在需要训练的卷积权重及其梯度计算 | dweight | cupy、packed |
 | relu_backward | 存在 ReLU 且执行受支持的一阶反向 | relu_backward | original、fused |
-| sgd_update | 当前使用 SGD 且参数和梯度满足 Native 更新条件 | SGD.backend | legacy、native |
+| sgd_update（暂不启用） | 当前 runtime.sgd_multi 固定返回 False，需先解决数值语义验收问题 | SGD.backend | 暂无有效切换候选 |
 
 初版固定 tile 等底层参数，单独的 tile 搜索和 metadata_cache 搜索暂留后续扩展。卷积 im2col 内部的 GEMM 路径有自己的调用方式，不能假定 matmul 开关会控制它。普通矩阵乘法反向保留原后端，应依据实际调度统计确认候选确实生效。
 

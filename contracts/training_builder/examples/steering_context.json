@@ -1,0 +1,16 @@
+{
+  "run_id": "steering-real-gpu",
+  "shared_context": {
+    "raw_input": "用 Udacity 中心相机驾驶记录训练小车做转向回归，数据目录是 data/udacity/donkey_center，切分清单是 data/udacity/benchmark_split.json。使用 DonkeyNet，dropout_rate 为 0，在单卡 GPU 上训练 2 轮，batch_size 为 4，优化器用 Adam，alpha 为 0.0001，允许默认设置。",
+    "summary": "DonkeyNet GPU 转向回归"
+  },
+  "module_context": "使用 DonkeyNet，dropout_rate 为 0，在单卡 GPU 上训练 2 轮，batch_size 为 4，优化器用 Adam，alpha 为 0.0001。",
+  "module_evidence": [
+    "使用 DonkeyNet"
+  ],
+  "default_policy": "allowed",
+  "epoch": null,
+  "upstream": {},
+  "memory_summary": [],
+  "prior_trace": []
+}

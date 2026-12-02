@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from functools import partial
+from contextlib import nullcontext
 
 import numpy as np
 from hytorch import metrics as M
@@ -43,17 +44,45 @@ class ConfiguredTrainer(Trainer):
     def _phase(self, operation, *args):
         if self.classification is None:
             return operation(*args)
-        self.classification.matrix.fill(0)
+        if isinstance(self.classification, EpochRegression):
+            self.classification.reset()
+        else:
+            self.classification.matrix.fill(0)
         result = operation(*args)
         result.update(self.classification.summary())
         return result
 
     def train_one_epoch(self, train_loader, epoch=1):
-        return self._phase(super().train_one_epoch, train_loader, epoch)
+        self.monitor_epoch = epoch
+        with self.monitor.phase('train', epoch, self.monitor_sync) if getattr(self, 'monitor', None) else nullcontext():
+            return self._phase(super().train_one_epoch, train_loader, epoch)
 
     def evaluate(self, loader, prefix=None):
-        result = self._phase(super().evaluate, loader)
+        with self.monitor.phase('validation' if prefix else 'test', getattr(self, 'monitor_epoch', 0), self.monitor_sync) if getattr(self, 'monitor', None) else nullcontext():
+            result = self._phase(super().evaluate, loader)
         return {f"{prefix}_{k}": v for k, v in result.items()} if prefix else result
+
+
+class EpochRegression:
+    def __init__(self, names):
+        self.names = names
+        self.reset()
+
+    def reset(self):
+        self.count = 0
+        self.absolute = self.squared = 0.0
+
+    def __call__(self, predictions, targets):
+        error = M.to_numpy(predictions).astype(float) - M.to_numpy(targets).astype(float)
+        self.count += error.size
+        self.absolute += float(np.abs(error).sum())
+        self.squared += float((error ** 2).sum())
+        return {}
+
+    def summary(self):
+        values = {"mae": self.absolute / max(self.count, 1),
+                  "rmse": np.sqrt(self.squared / max(self.count, 1))}
+        return {key: values[key] for key in self.names}
 
 
 class EpochPlots(Callback):
@@ -66,6 +95,8 @@ class EpochPlots(Callback):
 
         history = self.trainer.history
         for name in self.names:
+            if name == "steering_trace":
+                continue
             metric = name.removesuffix("_epoch")
             figure = Figure()
             axis = figure.subplots()
@@ -96,13 +127,20 @@ class Outputs:
     callbacks: list
     recorder: MetricRecorder
     log_batches: bool
+    visualization: list
 
 
 def build_outputs(outputs_cfg, *, run_dir, num_classes):
     metrics = {}
     classification = None
+    regression = [s["type"] for s in outputs_cfg["metrics"] if s["type"] in ("mae", "rmse")]
+    if regression:
+        classification = EpochRegression(regression)
+        metrics["regression"] = classification
     for spec in outputs_cfg["metrics"]:
         name = spec["type"]
+        if name in ("mae", "rmse"):
+            continue
         if name == "top_k_accuracy":
             k = spec["params"]["k"]
             if k > num_classes:
@@ -125,4 +163,5 @@ def build_outputs(outputs_cfg, *, run_dir, num_classes):
         callbacks.append(DeviceCheckpoint(**artifacts["checkpoint"]))
     if outputs_cfg["visualization"]:
         callbacks.append(EpochPlots(outputs_cfg["visualization"], recorder))
-    return Outputs(metrics, classification, callbacks, recorder, artifacts["log_batches"])
+    return Outputs(metrics, classification, callbacks, recorder, artifacts["log_batches"],
+                   list(outputs_cfg["visualization"]))

@@ -33,6 +33,10 @@ class DatasetView:
 
 def build_datasets(dataset_cfg, *, transforms, seed):
     spec = dataset_cfg["source"]
+    if spec["type"] == "UdacityCenterFrames":
+        from .steering import steering_splits
+
+        return steering_splits(dataset_cfg, transforms)
     factory = _SOURCES[spec["type"]]
     try:
         train = factory(train=True, **spec["params"])

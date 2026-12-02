@@ -58,6 +58,8 @@ class Conv2d(Function):
 
         from hytorch.backends.cuda.runtime import selected, conv2d as native_conv, current_config
         mode = selected("conv", x)
+        from hytorch.backends.cuda.runtime import _counts
+        _counts['path_conv_' + (mode or 'default')] += 1
         if mode is not None:
             return native_conv(x, W, b, self.stride, self.pad,
                                variant=mode, tile=current_config()["tile"])
@@ -158,6 +160,7 @@ class Conv2DGradW(Function):
             return gW_matrix.reshape(gy.shape[1], x.shape[1], kh, kw)
 
         from hytorch.backends.cuda.runtime import current_config, packed_dweight, _counts
+        _counts['path_dweight_' + current_config().get('dweight','cupy')] += 1
         if current_config().get("dweight", "cupy") == "packed":
             try:
                 return packed_dweight(x, gy, self.kernel_size, self.stride, self.pad)
@@ -193,6 +196,8 @@ class Pooling(Function):
 
     def forward(self, x):
         from hytorch.backends.cuda.runtime import selected, max_pool2d
+        from hytorch.backends.cuda.runtime import _counts
+        _counts['path_pool_' + ('native' if selected('pool',x) is not None else 'default')] += 1
         if selected("pool", x) is not None:
             y, self.indexes = max_pool2d(x, self.kernel_size, self.stride, self.pad)
             return y
@@ -463,6 +468,7 @@ def col2im_array(col, img_shape, kernel_size, stride, pad, to_matrix=True):
     xp = cuda.get_array_module(col)
     if xp != np:
         from hytorch.backends.cuda.runtime import selected, col2im as native_col2im, _counts
+        _counts['path_col2im_' + ('native' if selected('col2im',col)=='native' else 'default')] += 1
         if selected("col2im", col) == "native":
             try:
                 return native_col2im(col, img_shape, (SH, SW), (PH, PW))
