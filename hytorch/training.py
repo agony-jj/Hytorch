@@ -184,6 +184,20 @@ class Trainer:
         x, t = result
         return x, t, info
 
+    def training_step(self, x, t, events=None):
+        y = self.model(_as_variable(x))
+        loss = self.loss_fn(y, t)
+        if events:
+            events[1].record()
+        self.model.cleargrads()
+        loss.backward()
+        if events:
+            events[2].record()
+        self.optimizer.update()
+        if events:
+            events[3].record()
+        return y, loss
+
     def train_one_epoch(self, train_loader, epoch=1):
         averager = MetricAverager()
         started = time.perf_counter()
@@ -194,11 +208,7 @@ class Trainer:
             self.callbacks.on_batch_begin(self.global_step, {"epoch": epoch, "phase": "train"})
             x, t, augment_info = self._augment_batch(x, t)
 
-            y = self.model(_as_variable(x))
-            loss = self.loss_fn(y, t)
-            self.model.cleargrads()
-            loss.backward()
-            self.optimizer.update()
+            y, loss = self.training_step(x, t)
 
             n = _batch_size(x, t)
             logs = {"loss": to_float(loss)}

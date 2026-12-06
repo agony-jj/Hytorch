@@ -1,6 +1,8 @@
 """Run an assembled TrainingProgram and return one Scheduler result."""
 from math import isfinite
 from numbers import Real
+from contextlib import ExitStack
+from collections import Counter
 import csv
 import hashlib
 
@@ -36,8 +38,34 @@ class TrainingRunner:
         error = None
         monitor = None
         optimization = None
+        execution = ExitStack()
         try:
             trainer = program.create_trainer()
+            selection = controls.get('steering_backend', 'auto')
+            eligible = getattr(program, 'handwritten_steering', False)
+            tuning = controls['operator_optimization']['activation'] != 'off'
+            if selection == 'handwritten' and (not eligible or tuning):
+                raise ValueError('Handwritten steering requires fixed GPU DonkeyNet, dropout=0 and plain SGD')
+            if selection == 'cupy' and tuning:
+                raise ValueError('Fixed CuPy and automatic operator selection cannot be combined')
+            if eligible and not tuning:
+                from hytorch.backends.cuda import runtime as rt
+                trainer.handwritten = selection != 'cupy'
+                if trainer.handwritten:
+                    parent = cuda.cp.cuda.get_current_stream()
+                    stream = cuda.cp.cuda.Stream(non_blocking=True)
+                    stream.wait_event(parent.record())
+                    execution.enter_context(stream)
+                    execution.callback(lambda: parent.wait_event(stream.record()))
+                    execution.enter_context(rt.backend(matmul='shared', conv='im2col', pool='native',
+                        col2im='native', dweight='packed', metadata_cache=True, relu_backward='fused',
+                        training_kernels=True))
+                    execution.callback(setattr, trainer.optimizer, 'backend', trainer.optimizer.backend)
+                    trainer.optimizer.backend = 'native'
+                else:
+                    execution.enter_context(rt.backend())
+                counts_before = Counter(rt.dispatch_stats())
+                recorder.log('steering_backend', implementation='handwritten' if trainer.handwritten else 'cupy')
             if controls['gpu_monitor']['activation'] == 'on':
                 from .gpu_monitor import GPUMonitor
                 try:
@@ -81,9 +109,13 @@ class TrainingRunner:
                 if "steering_trace" in program.outputs.visualization:
                     _steering_trace(program, loaders.test)
             training["status"] = "completed"
+            if eligible and not tuning:
+                recorder.log('steering_dispatch', counts=dict(Counter(rt.dispatch_stats()) - counts_before),
+                             updates=trainer.global_step)
         except (Exception, KeyboardInterrupt) as exc:
             error = str(exc) or type(exc).__name__
         finally:
+            execution.close()
             if optimization is not None:
                 try:
                     optimization.close()

@@ -44,6 +44,7 @@ class TrainingProgram:
     optimizer: Any
     outputs: Any
     plan: Any
+    handwritten_steering: bool = False
 
     def create_trainer(self):
         """Give the Runner a configured Trainer; fitting and final testing belong to it."""
@@ -110,7 +111,11 @@ def build_training_program(config: TrainingConfig, *, run_dir: Path) -> Training
     outputs = loaders.build_outputs(config["outputs"], run_dir=run_dir, num_classes=classes)
     plan = loaders.build_training_plan(config["training"])
     outputs.recorder.save_config(config)
-    return TrainingProgram(runtime, transforms, batches, model, loss_fn, optimizer, outputs, plan)
+    steering = (runtime.gpu and config["dataset"]["source"]["type"] == "UdacityCenterFrames"
+                and config["model"].get("name") == "DonkeyNet" and model.drop.p == 0
+                and config["optimizer"]["algorithm"]["type"] == "SGD" and not optimizer.hooks
+                and config["loss"]["regularization"] is None)
+    return TrainingProgram(runtime, transforms, batches, model, loss_fn, optimizer, outputs, plan, steering)
 
 
 def main(argv=None, *, runner=None) -> int:
@@ -118,6 +123,8 @@ def main(argv=None, *, runner=None) -> int:
     parser.add_argument("--config", type=Path, required=True, help="完整训练配置 JSON")
     parser.add_argument('--gpu-monitor', action='store_true', help='Enable GPU resource monitoring')
     parser.add_argument('--operator-optimization', action='store_true')
+    parser.add_argument('--steering-backend', choices=('auto', 'cupy', 'handwritten'), default='auto',
+                        help='GPU DonkeyNet with plain SGD uses handwritten CUDA by default')
     parser.add_argument("--run-dir", type=Path, help="本次运行的独立产物目录")
     parser.add_argument("--check-config", action="store_true", help="只校验配置结构")
     args = parser.parse_args(argv)
@@ -135,6 +142,7 @@ def main(argv=None, *, runner=None) -> int:
             runner = TrainingRunner()
         off = {"activation": "off", "context_summary": "", "evidence": [], "trigger": None}
         outcome = runner.run(program, {"run_id": run_id, "gpu_monitor": dict(off, activation='on' if args.gpu_monitor or args.operator_optimization else 'off'),
+                                       "steering_backend": args.steering_backend,
                                        "operator_optimization": dict(off,activation='on' if args.operator_optimization else 'off')})
         print(json.dumps(outcome, ensure_ascii=False, indent=2))
         if outcome["status"] == "failed":
