@@ -24,6 +24,61 @@ def cp():
     return cupy
 
 
+def test_donkey_graph_updates_and_gradients(cp):
+    from donkeycar_hy.model import DonkeyNet
+    from hytorch import no_grad
+    from hytorch.optimizers import SGD
+    from autopilot.training_builder.loaders.outputs import ConfiguredTrainer
+
+    rng = np.random.default_rng(42)
+    frames = os.environ.get("HYTORCH_UDACITY_TEST_FRAMES")
+    if frames:
+        from donkeycar_hy.tub_dataset import DonkeyDataset
+        dataset = DonkeyDataset(frames)
+        images, labels = zip(*(dataset[i] for i in range(12)))
+    else:
+        images = rng.uniform(-1, 1, (12, 3, 66, 200))
+        labels = rng.uniform(-1, 1, (12, 1))
+    x, t = (cp.asarray(np.asarray(a, dtype=np.float32)) for a in (images, labels))
+
+    def trajectory(handwritten, capture=False):
+        model = DonkeyNet(dropout_rate=0)
+        cp.random.seed(42)
+        model.to_gpu()
+        with no_grad():
+            model(x[:4])
+        optimizer = SGD(.001, backend="native" if handwritten else "legacy")
+        trainer = ConfiguredTrainer(model, optimizer, F.mean_square_error)
+        trainer.handwritten, trainer.graphs = handwritten, {}
+        params = {}
+        model._flatten_params(params)
+        values = {}
+        native = dict(matmul="shared", conv="im2col", col2im="native", dweight="packed",
+                      relu_backward="fused", training_kernels=True)
+        with backend(**(native if handwritten else {})):
+            for i in (0, 4, 8):
+                step = trainer.training_step if capture else trainer._eager_step
+                y, loss = step(x[i:i+4], t[i:i+4])
+                values[i, "prediction"] = y.data.get()
+                values[i, "loss"] = loss.data.get()
+                for name in sorted(params):
+                    values[i, name + ".grad"] = params[name].grad.data.get()
+                    values[i, name] = params[name].data.get()
+        return values
+
+    with cp.cuda.Stream(non_blocking=False):
+        reference = trajectory(False)
+        eager = trajectory(True)
+        replay = trajectory(True, capture=True)
+    for (i, name), expected in reference.items():
+        actual = replay[i, name]
+        np.testing.assert_allclose(actual, eager[i, name], rtol=2e-4, atol=2e-5, err_msg=name)
+        # Independent FP32 convolutions may round across a ReLU zero. Use the
+        # existing conv-gradient tolerance, keeping the tight bound on SGD updates.
+        atol = 2e-3 if name.startswith("conv") and name.endswith(".grad") else 2e-5
+        np.testing.assert_allclose(actual, expected, rtol=2e-4, atol=atol, err_msg=name)
+
+
 @pytest.mark.parametrize("shape",[(1,1,1),(17,31,23),(35,65,19),(32,32,32)])
 @pytest.mark.parametrize("variant",["basic","blocked","shared"])
 @pytest.mark.parametrize("tile",[16,32])
