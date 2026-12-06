@@ -54,7 +54,7 @@ class Tanh(Function):
         y = self.outputs[0]()       # weakref()
         # Internal constants follow the tensor dtype; explicit FP64 stays FP64.
         xp = cuda.get_array_module(y.data)
-        one = xp.array(1, dtype=y.dtype)
+        one = xp.ones((), dtype=y.dtype)
         gx = gy*(one - y*y)
         return gx
 
@@ -271,6 +271,10 @@ class MatMul(Function):
         from hytorch.backends.cuda.runtime import selected, gemm, current_config
         mode = selected("matmul", x) if self.native else None
         from hytorch.backends.cuda.runtime import _counts
+        if not self.native and current_config().get("training_kernels") and x.ndim == w.ndim == 2:
+            from hytorch.backends.cuda.runtime import backward_matmul
+            _counts['path_matmul_shared_gradient'] += 1
+            return backward_matmul(x, w)
         _counts['path_matmul_' + (mode or 'default') + ('_forward' if self.native else '_gradient')] += 1
         if mode is not None:
             return gemm(x, w, variant=mode, tile=current_config()["tile"])
@@ -484,6 +488,9 @@ class MeanSquareError(Function):
     def forward(self, x0, x1):
         diff = x0 - x1
         y = (diff**2).sum()/len(diff)
+        from hytorch.backends.cuda.runtime import current_config
+        if current_config().get("training_kernels"):
+            return y.astype(diff.dtype, copy=False)
         return y
 
     def backward(self, gy):
@@ -491,7 +498,7 @@ class MeanSquareError(Function):
         diff = x0 - x1
         # Avoid a Python float becoming a strong FP64 zero-dimensional array.
         xp = cuda.get_array_module(diff.data)
-        scale = xp.array(2. / len(diff), dtype=xp.result_type(diff.dtype, gy.dtype))
+        scale = xp.full((), 2. / len(diff), dtype=xp.result_type(diff.dtype, gy.dtype))
         gx0 = gy * diff * scale
         gx1 = -gx0
         return gx0, gx1

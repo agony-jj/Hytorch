@@ -13,6 +13,7 @@ import numpy as np
 _config = ContextVar("hytorch_cuda_backend", default={
     "matmul": "cupy", "conv": "cupy", "pool": "cupy", "tile": 16, "col2im": "cupy", "dweight": "cupy", "metadata_cache": False, "relu_backward": "original"})
 _counts = Counter()
+capturing_step = ContextVar("hytorch_capturing_step", default=False)
 _library = None
 _dll_directories = []
 
@@ -29,7 +30,7 @@ def dispatch_stats(reset=False):
 
 
 @contextmanager
-def backend(matmul="cupy", conv="cupy", pool="cupy", tile=16, col2im="cupy", dweight="cupy", metadata_cache=False, relu_backward="original"):
+def backend(matmul="cupy", conv="cupy", pool="cupy", tile=16, col2im="cupy", dweight="cupy", metadata_cache=False, relu_backward="original", training_kernels=False):
     if relu_backward not in ("original", "fused"):
         raise ValueError("relu_backward must be original/fused")
     if matmul not in ("cupy", "basic", "blocked", "shared"):
@@ -44,7 +45,10 @@ def backend(matmul="cupy", conv="cupy", pool="cupy", tile=16, col2im="cupy", dwe
         raise ValueError("tile must be 16 or 32")
     if type(metadata_cache) is not bool:
         raise ValueError("metadata_cache must be bool")
-    token = _config.set(dict(matmul=matmul, conv=conv, pool=pool, tile=tile, col2im=col2im, dweight=dweight, metadata_cache=metadata_cache, relu_backward=relu_backward))
+    config = dict(matmul=matmul, conv=conv, pool=pool, tile=tile, col2im=col2im, dweight=dweight, metadata_cache=metadata_cache, relu_backward=relu_backward)
+    if training_kernels:
+        config["training_kernels"] = True
+    token = _config.set(config)
     try:
         yield
     finally:
@@ -54,6 +58,10 @@ def backend(matmul="cupy", conv="cupy", pool="cupy", tile=16, col2im="cupy", dwe
 def library_path():
     name = "hytorch_cuda.dll" if os.name == "nt" else "libhytorch_cuda.so"
     return Path(os.environ.get("HYTORCH_CUDA_LIBRARY", Path(__file__).parent / "build" / name))
+
+
+_INPUT_COLUMNS = {(36, 600, 658): "hy_conv2_input_columns", (48, 900, 110): "hy_conv3_input_columns",
+                  (64, 432, 60): "hy_conv4_input_columns", (64, 576, 18): "hy_conv5_input_columns"}
 
 
 def load_library():
@@ -69,6 +77,13 @@ def load_library():
         signatures = {
             "hy_cuda_abi_version": [], "hy_cuda_error": [i],
             "hy_gemm": [p]*3 + [i]*5 + [p],
+            "hy_conv2_dweight": [p]*4 + [i]*2 + [p],
+            "hy_conv2_image_dweight": [p]*4 + [i]*2 + [p],
+            **dict.fromkeys(_INPUT_COLUMNS.values(), [p]*3 + [i, p]),
+            "hy_conv2_valid": [p]*4 + [i, p],
+            "hy_rgb_dweight_splitk": [p]*4 + [i]*2 + [p],
+            "hy_rgb5s2": [p]*4 + [i]*5 + [p],
+            "hy_col2im_train": [p]*2 + [i]*7 + [p],
             "hy_im2col": [p]*2 + [i]*12 + [p],
             "hy_conv": [p]*4 + [i]*13 + [p],
             "hy_conv_pack": [p]*3 + [i]*3 + [p],
@@ -77,10 +92,12 @@ def load_library():
             "hy_col2im_fast": [p, p, ct.c_char_p, p],
             "hy_relu_backward": [p]*3 + [i, p],
             "hy_sgd_multi": [p, ct.c_int64, ct.c_float, p],
+            "hy_sgd_multi_ftz": [p, ct.c_int64, ct.c_float, p],
         }
+        core = {"hy_cuda_abi_version", "hy_cuda_error", "hy_gemm", "hy_im2col", "hy_conv", "hy_conv_pack", "hy_pool"}
         for name, args in signatures.items():
-            # Optional extension preserves loading older ABI-1 libraries.
-            if name in ("hy_col2im", "hy_col2im_fast", "hy_sgd_multi", "hy_relu_backward") and not hasattr(lib, name):
+            # ABI-1 extensions are optional when an older library is loaded.
+            if name not in core and not hasattr(lib, name):
                 continue
             fn = getattr(lib, name)
             fn.argtypes, fn.restype = args, ct.c_char_p if name == "hy_cuda_error" else i
@@ -136,6 +153,62 @@ def _shape_ok_uncached(shape):
 _shape_ok_cached = lru_cache(maxsize=256)(_shape_ok_uncached)
 
 
+def backward_matmul(a, b):
+    _counts["backward_gemm_shared"] += 1
+    return gemm(a, b, variant="shared", tile=_config.get()["tile"])
+
+
+def deconv_columns(gy, weight):
+    """Map upstream gradients to the layout consumed by col2im."""
+    channels, inputs, kh, kw = weight.shape
+    batch, _, height, width = gy.shape
+    name = _INPUT_COLUMNS.get((channels, inputs*kh*kw, height*width))
+    if (_config.get().get("training_kernels")
+            and batch in (2, 4, 8, 16) and gy.shape[1] == channels and name and hasattr(load_library(), name)):
+        import cupy as cp
+        gy, weight = _arrays(gy, weight)
+        columns = cp.empty((inputs, kh, kw, batch, height, width), dtype=cp.float32)
+        _call(name, _ptr(gy), _ptr(weight), _ptr(columns), batch)
+        _counts[name[3:]] += 1
+        return columns
+    left = weight.reshape(channels, -1).T
+    right = gy.transpose(1, 0, 2, 3).reshape(channels, -1)
+    return backward_matmul(left, right).reshape(inputs, kh, kw, batch, height, width)
+
+
+def image_dweight_enabled(x, outputs, kernel, stride, pad):
+    from hytorch.utils import pair
+    config = _config.get()
+    return (config.get("training_kernels")
+            and x.shape[0] in (2, 4, 8, 16) and x.shape[1:] == (24, 31, 98) and outputs == 36
+            and pair(kernel) == (5, 5) and pair(stride) == (2, 2) and pair(pad) == (0, 0)
+            and hasattr(load_library(), "hy_conv2_image_dweight"))
+
+
+def _conv2_dweight(a, b, slices, from_images=False):
+    import cupy as cp
+    a, b = _arrays(a, b)
+    out = cp.empty((36, 600), dtype=cp.float32)
+    partial = cp.empty((slices, 36, 600), dtype=cp.float32) if slices > 1 else None
+    name = "hy_conv2_image_dweight" if from_images else "hy_conv2_dweight"
+    positions = a.shape[0]*a.shape[2]*a.shape[3] if from_images else a.shape[1]
+    _call(name, _ptr(a), _ptr(b), _ptr(out), _ptr(partial), positions, slices)
+    _counts["conv2_dweight_images" if from_images else "conv2_dweight_tiled"] += 1
+    return out
+
+
+def _rgb_dweight_splitk(a, b, slices):
+    import cupy as cp
+    a, b = _arrays(a, b)
+    m, k = a.shape
+    n = b.shape[1]
+    partial = cp.empty((slices, m, n), dtype=cp.float32)
+    out = cp.empty((m, n), dtype=cp.float32)
+    _call("hy_rgb_dweight_splitk", _ptr(a), _ptr(b), _ptr(out), _ptr(partial), k, slices)
+    _counts["backward_gemm_splitk"] += 1
+    return out
+
+
 def gemm(a, b, variant="shared", tile=16, out=None):
     import cupy as cp
     if variant not in ("basic", "blocked", "shared") or tile not in (16, 32):
@@ -175,7 +248,17 @@ def _geometry(x, kernel, stride, pad):
     return n, c, h, w, kh, kw, sh, sw, ph, pw, oh, ow
 
 
-def conv2d(x, w, b=None, stride=1, pad=0, variant="im2col", tile=16):
+def _unfold(x, geometry):
+    import cupy as cp
+    n, c, h, w, kh, kw, sh, sw, ph, pw, oh, ow = geometry
+    shape = (n*oh*ow, c*kh*kw)
+    _shape_ok(shape)
+    col = cp.empty(shape, dtype=cp.float32)
+    _call("hy_im2col", _ptr(x), _ptr(col), *geometry)
+    return col
+
+
+def conv2d(x, w, b=None, stride=1, pad=0, variant="im2col", tile=16, keep_columns=False):
     import cupy as cp
     if variant not in ("direct", "im2col") or tile not in (16, 32):
         raise ValueError("Invalid convolution variant or tile")
@@ -189,17 +272,27 @@ def conv2d(x, w, b=None, stride=1, pad=0, variant="im2col", tile=16):
         raise ValueError("Bias must have shape (out_channels,)")
     _shape_ok((n, oc, oh, ow))
     y = cp.empty((n, oc, oh, ow), dtype=cp.float32)
-    if variant == "direct":
+    col = None
+    if (_config.get().get("training_kernels") and variant == "im2col" and
+            (c,oc,kh,kw,sh,sw,ph,pw) == (3,24,5,5,2,2,0,0) and
+            n <= 65535 and oh <= 131070 and hasattr(load_library(), "hy_rgb5s2")):
+        _call("hy_rgb5s2", _ptr(x), _ptr(w), _ptr(b), _ptr(y), n, h, wi, oh, ow)
+        variant = "rgb5s2"
+    elif (_config.get().get("training_kernels") and variant == "im2col" and not keep_columns
+          and n in (2, 4, 8, 16) and (c,h,wi,oc,kh,kw,sh,sw,ph,pw) == (24,31,98,36,5,5,2,2,0,0)
+          and hasattr(load_library(), "hy_conv2_valid")):
+        _call("hy_conv2_valid", _ptr(x), _ptr(w), _ptr(b), _ptr(y), n)
+        variant = "valid_strip"
+    elif variant == "direct":
         _call("hy_conv", _ptr(x), _ptr(w), _ptr(b), _ptr(y),
               n, c, h, wi, oc, kh, kw, sh, sw, ph, pw, oh, ow)
     else:
-        shape = (n*oh*ow, c*kh*kw)
-        _shape_ok(shape)
-        col = cp.empty(shape, dtype=cp.float32)
-        _call("hy_im2col", _ptr(x), _ptr(col), *g)
+        col = _unfold(x, g)
         result = gemm(col, w.reshape(oc, -1).T, tile=tile)
         _call("hy_conv_pack", _ptr(result), _ptr(b), _ptr(y), n, oc, oh*ow)
     _counts["conv_" + variant] += 1
+    if keep_columns:
+        return y, col
     return y
 
 
@@ -281,7 +374,15 @@ def col2im(col, img_shape, stride=1, pad=0, out=None):
     if cp.may_share_memory(col, out):
         raise ValueError("out must not overlap col")
     lib = load_library()
-    if hasattr(lib, "hy_col2im_fast"):
+    kh,kw,oh,ow = col.shape[2:]
+    spatial = oh*ow
+    if (_config.get().get("training_kernels") and hasattr(lib, "hy_col2im_train") and
+            (kh,kw,*stride) in ((5,5,2,2),(3,3,1,1)) and pad == (0,0)
+            and h*w >= 100 and max(col.size, out.size) <= 2**31-1
+            and metadata[12:] == (spatial,kh*kw*n*spatial,kw*n*spatial,n*spatial,ow,1)):
+        _call("hy_col2im_train", _ptr(col), _ptr(out), n,c,h,w,kh,oh,ow)
+        _counts["col2im_train"] += 1
+    elif hasattr(lib, "hy_col2im_fast"):
         _call("hy_col2im_fast", _ptr(col), _ptr(out), packed)
     else:
         _call("hy_col2im", _ptr(col), _ptr(out), *metadata)
@@ -289,8 +390,8 @@ def col2im(col, img_shape, stride=1, pad=0, out=None):
     return out
 
 
-def packed_dweight(x, gy, kernel, stride=1, pad=0):
-    """Fresh backward-only workspace; no numerical cache or dtype conversion."""
+def packed_dweight(x, gy, kernel, stride=1, pad=0, columns=None):
+    """Compute the gradient from this step's columns, unfolding x if needed."""
     import cupy as cp
     if (not isinstance(x, cp.ndarray) or not isinstance(gy, cp.ndarray) or
             x.dtype != cp.float32 or gy.dtype != cp.float32):
@@ -311,11 +412,24 @@ def packed_dweight(x, gy, kernel, stride=1, pad=0):
             raise ValueError("gy geometry mismatch")
     except ValueError as exc:
         raise NotImplementedError(str(exc)) from exc
-    x = cp.ascontiguousarray(x)
-    col = cp.empty((n*oh*ow,c*kh*kw), dtype=cp.float32)
-    _call("hy_im2col", _ptr(x), _ptr(col), *g)
+    col = columns
+    if col is None and image_dweight_enabled(x, gy.shape[1], kernel, stride, pad):
+        return _conv2_dweight(gy, x, 28, from_images=True).reshape(gy.shape[1],c,kh,kw)
+    if col is None:
+        x = cp.ascontiguousarray(x)
+        col = _unfold(x, g)
+    else:
+        _counts["dweight_reused_columns"] += 1
     gm = gy.transpose(1,0,2,3).reshape(gy.shape[1],-1)
-    result = (gm @ col).reshape(gy.shape[1],c,kh,kw)
+    if (_config.get().get("training_kernels") and (c, gy.shape[1], kh, kw) == (3, 24, 5, 5)
+            and gm.shape[1] >= 4096):
+        product = _rgb_dweight_splitk(gm, col, 128)
+    elif (_config.get().get("training_kernels") and (c, gy.shape[1], kh, kw) == (24, 36, 5, 5)
+          and gm.shape[1] in (1316, 2632)):
+        product = _conv2_dweight(gm, col, 28)
+    else:
+        product = backward_matmul(gm, col) if _config.get().get("training_kernels") else gm @ col
+    result = product.reshape(gy.shape[1],c,kh,kw)
     _counts["dweight_packed"] += 1
     return result
 
@@ -324,7 +438,7 @@ class _SgdTensor(ct.Structure):
     _fields_ = [("p",ct.c_uint64),("g",ct.c_uint64),("n",ct.c_uint64)]
 
 
-def _sgd_multi_candidate(params, lr):
+def _sgd_multi_candidate(params, lr, name="hy_sgd_multi"):
     """Return False before any update if the whole sequence needs legacy semantics."""
     import cupy as cp
     # Python float is weak FP32 for this verified range; explicit FP64 stays legacy.
@@ -355,17 +469,17 @@ def _sgd_multi_candidate(params, lr):
     if not arrays:
         return True
     lib = load_library()
-    if not hasattr(lib,"hy_sgd_multi"):
+    if not hasattr(lib,name):
         return False
     descriptors = (_SgdTensor*len(arrays))(*(_SgdTensor(*v) for v in arrays))
-    _call("hy_sgd_multi", ct.cast(descriptors,ct.c_void_p), len(arrays), float(lr))
-    _counts["sgd_multi"] += 1
+    _call(name, ct.cast(descriptors,ct.c_void_p), len(arrays), float(lr))
+    _counts[name[3:]] += 1
     return True
 
 
 def sgd_multi(params, lr):
-    # Rejected by exact subnormal acceptance: CuPy 14.2 uses FTZ; this kernel must not.
-    # Preserve ordered legacy semantics until a compatible policy is explicitly chosen.
+    if _config.get().get("training_kernels") and capturing_step.get():
+        return _sgd_multi_candidate(params, lr, "hy_sgd_multi_ftz")
     return False
 
 

@@ -2,6 +2,9 @@
 #include <cuda_runtime.h>
 #include <stdint.h>
 #include <math.h>
+#if CUDART_VERSION < 11070
+#define __grid_constant__
+#endif
 #ifdef _WIN32
 #define API extern "C" __declspec(dllexport)
 #else
@@ -129,11 +132,36 @@ __global__ void im2col_kernel(const float* x, float* col, int N, int C,
     int n=row/(OH*OW), h=(row/OW%OH)*SH-PH+kh, w=(row%OW)*SW-PW+kw;
     col[i]=(h>=0 && h<H && w>=0 && w<W)?x[((int64_t)n*C+c)*H*W+h*W+w]:0;
 }
+// A warp writes adjacent columns of one patch. Compile-time filter sizes
+// reduce the tap-to-channel mapping to integer multiplies and shifts.
+template<int Filter, int Stride>
+__global__ void im2col_valid(const float* x, float* col, int channels, int height,
+                             int width, int out_width, int spatial, int elements) {
+    unsigned int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= elements) return;
+    unsigned int depth = channels * Filter * Filter;
+    unsigned int patch = i / depth;
+    unsigned int tap = i % depth;
+    unsigned int pos = patch % spatial;
+    unsigned int channel = tap / (Filter * Filter);
+    unsigned int y = (pos / out_width) * Stride + tap / Filter % Filter;
+    unsigned int x_pos = (pos % out_width) * Stride + tap % Filter;
+    int64_t plane = (int64_t)(patch / spatial) * channels + channel;
+    col[i] = x[(plane * height + y) * width + x_pos];
+}
+
 API int hy_im2col(const float* x, float* col, int N, int C, int H, int W,
     int KH, int KW, int SH, int SW, int PH, int PW, int OH, int OW, void* stream) {
     int64_t count=(int64_t)N*OH*OW*C*KH*KW;
-    im2col_kernel<<<(count+255)/256,256,0,(cudaStream_t)stream>>>
-        (x,col,N,C,H,W,KH,KW,SH,SW,PH,PW,OH,OW);
+    unsigned int blocks = (unsigned int)((count + 255) / 256);
+    cudaStream_t s = (cudaStream_t)stream;
+    if (count <= INT32_MAX && PH == 0 && PW == 0 && KH == 5 && KW == 5 && SH == 2 && SW == 2) {
+        im2col_valid<5,2><<<blocks,256,0,s>>>(x,col,C,H,W,OW,OH*OW,(int)count);
+    } else if (count <= INT32_MAX && PH == 0 && PW == 0 && KH == 3 && KW == 3 && SH == 1 && SW == 1) {
+        im2col_valid<3,1><<<blocks,256,0,s>>>(x,col,C,H,W,OW,OH*OW,(int)count);
+    } else {
+        im2col_kernel<<<blocks,256,0,s>>>(x,col,N,C,H,W,KH,KW,SH,SW,PH,PW,OH,OW);
+    }
     return (int)cudaGetLastError();
 }
 
@@ -269,6 +297,7 @@ struct SgdBlock { uint64_t p, g, n, begin, end; };
 struct SgdBatch { SgdBlock tensors[32]; int64_t count; };
 static_assert(sizeof(SgdTensor)==24 && alignof(SgdTensor)==8, "SGD ctypes layout");
 static_assert(sizeof(SgdBatch)==1288, "SGD launch parameter layout");
+template<bool FlushSubnormals>
 __global__ void sgd_multi_kernel(const __grid_constant__ SgdBatch batch, float lr) {
     int t=0;
     while (t<batch.count && blockIdx.x>=batch.tensors[t].end) ++t;
@@ -279,13 +308,22 @@ __global__ void sgd_multi_kernel(const __grid_constant__ SgdBatch batch, float l
     uint64_t i=((uint64_t)blockIdx.x-d.begin)*blockDim.x+threadIdx.x;
     const uint64_t step=(d.end-d.begin)*blockDim.x;
     while (i<d.n) {
-        const float delta=__fmul_rn(lr,g[i]);
-        p[i]=__fsub_rn(p[i],delta);
+        if (FlushSubnormals) {
+            // Match CuPy FP32 multiply followed by its separately rounded subtract.
+            float delta, updated;
+            asm("mul.rn.ftz.f32 %0, %1, %2;" : "=f"(delta) : "f"(lr), "f"(g[i]));
+            asm("sub.rn.ftz.f32 %0, %1, %2;" : "=f"(updated) : "f"(p[i]), "f"(delta));
+            p[i]=updated;
+        } else {
+            const float delta=__fmul_rn(lr,g[i]);
+            p[i]=__fsub_rn(p[i],delta);
+        }
         if (d.n-i<=step) break;
         i+=step;
     }
 }
-API int hy_sgd_multi(const SgdTensor* tensors, int64_t count, float lr, void* stream) {
+template<bool FlushSubnormals>
+static int launch_sgd_multi(const SgdTensor* tensors, int64_t count, float lr, void* stream) {
     if (count<0 || (count && !tensors)) return (int)cudaErrorInvalidValue;
     // Validate the entire sequence before any launch, not after a partial update.
     for (int64_t i=0;i<count;++i) {
@@ -305,7 +343,7 @@ API int hy_sgd_multi(const SgdTensor* tensors, int64_t count, float lr, void* st
             blocks+=b;
         }
         if (blocks) {
-            sgd_multi_kernel<<<(unsigned)blocks,256,0,(cudaStream_t)stream>>>(batch,lr);
+            sgd_multi_kernel<FlushSubnormals><<<(unsigned)blocks,256,0,(cudaStream_t)stream>>>(batch,lr);
             cudaError_t status=cudaGetLastError();
             if (status!=cudaSuccess) return (int)status;
         }
@@ -314,8 +352,16 @@ API int hy_sgd_multi(const SgdTensor* tensors, int64_t count, float lr, void* st
     return 0;
 }
 
+API int hy_sgd_multi(const SgdTensor* tensors, int64_t count, float lr, void* stream) {
+    return launch_sgd_multi<false>(tensors,count,lr,stream);
+}
+API int hy_sgd_multi_ftz(const SgdTensor* tensors, int64_t count, float lr, void* stream) {
+    return launch_sgd_multi<true>(tensors,count,lr,stream);
+}
+
 // Optional activation gradient extension; existing kernels are unchanged.
 #include "relu_backward.cu"
+#include "training_kernels.cu"
 
 #include <algorithm>
 #include "full_native.cu"
