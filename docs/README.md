@@ -1,5 +1,11 @@
 # 文档导航
 
+## RTX 4070 CUDA 交付
+
+- [默认手写 CUDA 与 ResNet-50 复现](cuda_usage.md)
+- [完整训练与历史 PDF 报告](reports/README.md)
+- [本机 Unity 小车模拟器](simulator.md)
+
 ## 当前 Auto-pilot 开发
 
 - [实现与运行说明](autopilot_implementation.md)

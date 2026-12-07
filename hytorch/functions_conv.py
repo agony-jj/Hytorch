@@ -58,7 +58,7 @@ class Conv2d(Function):
         xp = cuda.get_array_module(x)
 
         from hytorch.backends.cuda.runtime import (
-            selected, conv2d as native_conv, current_config, capturing_step, image_dweight_enabled,
+            selected, conv2d as native_conv, current_config, capturing_step,
         )
         mode = selected("conv", x, W, b)
         from hytorch.backends.cuda.runtime import _counts
@@ -66,8 +66,7 @@ class Conv2d(Function):
         if mode is not None:
             config = current_config()
             if (config.get("training_kernels") and mode == "im2col" and Config.enable_backprop
-                    and capturing_step.get() and config["dweight"] == "packed"
-                    and not image_dweight_enabled(x, W.shape[0], W.shape[2:], self.stride, self.pad)):
+                    and capturing_step.get() and config["dweight"] == "packed"):
                 y, self.columns = native_conv(x, W, b, self.stride, self.pad, variant=mode,
                                               tile=config["tile"], keep_columns=True)
                 return y
@@ -122,13 +121,18 @@ class Deconv2d(Function):
         img_shape = (N, OC, out_h, out_w)
 
         from hytorch.backends.cuda.runtime import current_config, deconv_columns, selected
-        if xp is not np and current_config().get("training_kernels") and selected("conv", x, Weight):
+        native = xp is not np and current_config().get("training_kernels") and selected("conv", x, Weight)
+        if native:
             gcol = deconv_columns(x, Weight)
         else:
             gcol = xp.tensordot(Weight, x, (0, 1))
         gcol = xp.rollaxis(gcol, 3)
-        y = col2im_array(gcol, img_shape, (KH, KW), self.stride, self.pad,
-                         to_matrix=False)
+        if native and (KH,KW,SH,SW,PH,PW) == (1,1,1,1,0,0) and (out_h,out_w) == (H,W):
+            from hytorch.backends.cuda.full_native import pack
+            y = pack(gcol[:,:,0,0])
+        else:
+            y = col2im_array(gcol, img_shape, (KH, KW), self.stride, self.pad,
+                             to_matrix=False)
         # b, k, h, w
         if b is not None:
             self.no_bias = True

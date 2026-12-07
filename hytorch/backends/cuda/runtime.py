@@ -98,6 +98,9 @@ def load_library():
             "hy_gemm": [p]*3 + [i]*5 + [p],
             "hy_bmm": [p]*3 + [i]*4 + [ct.c_int64]*2 + [p],
             "hy_conv_few_channels": [p]*4 + [i]*13 + [p],
+            "hy_conv_strip": [p]*4 + [i]*13 + [p],
+            "hy_image_dweight": [p]*4 + [i]*14 + [p],
+            "hy_input_columns": [p]*3 + [i]*4 + [p],
             "hy_batchnorm": [p]*8 + [i]*3 + [ct.c_float]*2 + [i,p],
             "hy_batchnorm_backward": [p]*8 + [i]*3 + [p],
             "hy_cross_entropy": [p]*4 + [i]*3 + [p],
@@ -109,6 +112,7 @@ def load_library():
             "hy_dweight_splitk": [p]*4 + [i]*4 + [p],
             "hy_rgb5s2": [p]*4 + [i]*5 + [p],
             "hy_col2im_train": [p]*2 + [i]*7 + [p],
+            "hy_col2im_dense": [p]*2 + [i]*14 + [p],
             "hy_im2col": [p]*2 + [i]*12 + [p],
             "hy_conv": [p]*4 + [i]*13 + [p],
             "hy_conv_pack": [p]*3 + [i]*3 + [p],
@@ -204,15 +208,20 @@ def deconv_columns(gy, weight):
     """Map upstream gradients to the layout consumed by col2im."""
     channels, inputs, kh, kw = weight.shape
     batch, _, height, width = gy.shape
-    name = _INPUT_COLUMNS.get((channels, inputs*kh*kw, height*width))
-    if (_config.get().get("training_kernels")
-            and batch in (2, 4, 8, 16) and gy.shape[1] == channels and name and hasattr(load_library(), name)):
-        import cupy as cp
-        gy, weight = _arrays(gy, weight)
-        columns = cp.empty((inputs, kh, kw, batch, height, width), dtype=cp.float32)
-        _call(name, _ptr(gy), _ptr(weight), _ptr(columns), batch)
-        _counts[name[3:]] += 1
-        return columns
+    taps, spatial = inputs*kh*kw, height*width
+    if (training_kernels_enabled() and gy.shape[1] == channels and channels <= 64
+            and taps <= 32*65535 and taps*batch*spatial <= 2**31-1):
+        name = _INPUT_COLUMNS.get((channels,taps,spatial))
+        args = (batch,) if name else (batch,channels,taps,spatial)
+        if not name and taps >= 32:
+            name = "hy_input_columns"
+        if name and hasattr(load_library(),name):
+            import cupy as cp
+            gy, weight = _arrays(gy, weight)
+            columns = cp.empty((inputs,kh,kw,batch,height,width),dtype=cp.float32)
+            _call(name,_ptr(gy),_ptr(weight),_ptr(columns),*args)
+            _counts[name[3:]] += 1
+            return columns
     if inputs*kh*kw <= 16*65535 and hasattr(load_library(),"hy_bmm"):
         values = batch_gemm(weight.reshape(channels,-1).T, gy.reshape(batch,channels,-1))
         _counts["input_columns_batched"] += 1
@@ -222,13 +231,15 @@ def deconv_columns(gy, weight):
     return backward_matmul(left, right).reshape(inputs, kh, kw, batch, height, width)
 
 
-def image_dweight_enabled(x, outputs, kernel, stride, pad):
-    from hytorch.utils import pair
-    config = _config.get()
-    return (config.get("training_kernels")
-            and x.shape[0] in (2, 4, 8, 16) and x.shape[1:] == (24, 31, 98) and outputs == 36
-            and pair(kernel) == (5, 5) and pair(stride) == (2, 2) and pair(pad) == (0, 0)
-            and hasattr(load_library(), "hy_conv2_image_dweight"))
+def _fixed_strip(geometry, outputs):
+    return outputs == 36 and geometry[1:10] == (24,31,98,5,5,2,2,0,0)
+
+
+def _use_strip(c, outputs, kh, kw, sh, sw, spatial):
+    if kh == kw == 5:
+        return sh == sw == 2 and c <= 32 and outputs <= 48
+    return (1 < kh*kw <= 15 and sw <= 2 and outputs <= 64
+            and (c <= 32 or (c <= 64 and kh == kw == 3 and sh == sw == 1 and spatial >= 256)))
 
 
 def _conv2_dweight(a, b, slices, from_images=False):
@@ -240,6 +251,21 @@ def _conv2_dweight(a, b, slices, from_images=False):
     positions = a.shape[0]*a.shape[2]*a.shape[3] if from_images else a.shape[1]
     _call(name, _ptr(a), _ptr(b), _ptr(out), _ptr(partial), positions, slices)
     _counts["conv2_dweight_images" if from_images else "conv2_dweight_tiled"] += 1
+    return out
+
+
+def _image_dweight(x, gy, geometry):
+    import cupy as cp
+    x, gy = _arrays(x, gy)
+    n,c,h,w,kh,kw,sh,sw,ph,pw,oh,ow = geometry
+    outputs = gy.shape[1]
+    slices = min(32, (n*oh*ow+127)//128)
+    shape = (outputs,c,kh,kw)
+    out = cp.empty(shape,dtype=cp.float32)
+    partial = cp.empty((slices,*shape),dtype=cp.float32) if slices>1 else None
+    _call("hy_image_dweight",_ptr(gy),_ptr(x),_ptr(out),_ptr(partial),
+          n,c,h,w,outputs,kh,kw,sh,sw,ph,pw,oh,ow,slices)
+    _counts["dweight_images"] += 1
     return out
 
 
@@ -336,11 +362,15 @@ def conv2d(x, w, b=None, stride=1, pad=0, variant="im2col", tile=16, keep_column
           and n <= 65535 and oc <= 4*65535 and hasattr(load_library(),"hy_conv_few_channels")):
         _call("hy_conv_few_channels",_ptr(x),_ptr(w),_ptr(b),_ptr(y),n,c,h,wi,oc,kh,kw,sh,sw,ph,pw,oh,ow)
         variant = "few_channels"
-    elif (_config.get().get("training_kernels") and variant == "im2col" and not keep_columns
-          and n in (2, 4, 8, 16) and (c,h,wi,oc,kh,kw,sh,sw,ph,pw) == (24,31,98,36,5,5,2,2,0,0)
+    elif (training_kernels_enabled() and variant == "im2col" and n <= 65535 and _fixed_strip(g,oc)
           and hasattr(load_library(), "hy_conv2_valid")):
         _call("hy_conv2_valid", _ptr(x), _ptr(w), _ptr(b), _ptr(y), n)
         variant = "valid_strip"
+    elif (training_kernels_enabled() and variant == "im2col" and n <= 65535 and oh <= 65535
+          and _use_strip(c,oc,kh,kw,sh,sw,oh*ow)
+          and hasattr(load_library(),"hy_conv_strip")):
+        _call("hy_conv_strip",_ptr(x),_ptr(w),_ptr(b),_ptr(y),n,c,h,wi,oc,kh,kw,sh,sw,ph,pw,oh,ow)
+        variant = "strip"
     elif variant == "direct" or n*oh*ow > tile*65535 or n*oh*ow*c*kh*kw > 2**31-1:
         variant = "direct"
         _call("hy_conv", _ptr(x), _ptr(w), _ptr(b), _ptr(y),
@@ -443,12 +473,19 @@ def col2im(col, img_shape, stride=1, pad=0, out=None):
     lib = load_library()
     kh,kw,oh,ow = col.shape[2:]
     spatial = oh*ow
+    steps = metadata[12:]
     if (_config.get().get("training_kernels") and hasattr(lib, "hy_col2im_train") and
             (kh,kw,*stride) in ((5,5,2,2),(3,3,1,1)) and pad == (0,0)
             and h*w >= 100 and max(col.size, out.size) <= 2**31-1
-            and metadata[12:] == (spatial,kh*kw*n*spatial,kw*n*spatial,n*spatial,ow,1)):
+            and steps == (spatial,kh*kw*n*spatial,kw*n*spatial,n*spatial,ow,1)):
         _call("hy_col2im_train", _ptr(col), _ptr(out), n,c,h,w,kh,oh,ow)
         _counts["col2im_train"] += 1
+    elif (training_kernels_enabled() and hasattr(lib, "hy_col2im_dense")
+          and max(col.size,out.size,h+pad[0]+kh+stride[0],w+pad[1]+kw+stride[1]) <= 2**31-1
+          and steps in ((spatial,kh*kw*n*spatial,kw*n*spatial,n*spatial,ow,1),
+                        (c*kh*kw*spatial,kh*kw*spatial,kw*spatial,spatial,ow,1))):
+        _call("hy_col2im_dense",_ptr(col),_ptr(out),n,c,h,w,kh,kw,*stride,*pad,oh,ow,steps[0],steps[3])
+        _counts["col2im_dense"] += 1
     elif hasattr(lib, "hy_col2im_fast"):
         _call("hy_col2im_fast", _ptr(col), _ptr(out), packed)
     else:
@@ -480,8 +517,19 @@ def packed_dweight(x, gy, kernel, stride=1, pad=0, columns=None):
     except ValueError as exc:
         raise NotImplementedError(str(exc)) from exc
     col = columns
-    if col is None and image_dweight_enabled(x, gy.shape[1], kernel, stride, pad):
-        return _conv2_dweight(gy, x, 28, from_images=True).reshape(gy.shape[1],c,kh,kw)
+    if col is None and training_kernels_enabled():
+        outputs = gy.shape[1]
+        positions, weights = n*oh*ow, outputs*c*kh*kw
+        direct = None
+        if _fixed_strip(g,outputs) and hasattr(load_library(),"hy_conv2_image_dweight"):
+            direct = _conv2_dweight(gy,x,28,from_images=True)
+        elif (kh*kw > 1 and ((positions <= 256 and weights <= 65536)
+                             or (positions <= 1536 and weights <= 4096))
+              and hasattr(load_library(),"hy_image_dweight")):
+            direct = _image_dweight(x,gy,g)
+        if direct is not None:
+            _counts["dweight_packed"] += 1
+            return direct.reshape(outputs,c,kh,kw)
     if col is None and (kh,kw,sh,sw,ph,pw)==(1,1,1,1,0,0):
         from .full_native import reshape
         col = reshape(x.transpose(0,2,3,1),(n*oh*ow,c))

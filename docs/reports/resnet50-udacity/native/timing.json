@@ -1,0 +1,9 @@
+{
+  "wall_s": 3448.155987356,
+  "exit_code": 0,
+  "scope": "process startup through test evaluation, predictions and final weights on WSL disk",
+  "monitor": "off",
+  "tuning": "off",
+  "vendor_traces": "off",
+  "cuda_graph": "auto"
+}

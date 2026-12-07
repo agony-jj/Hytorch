@@ -202,23 +202,31 @@ def test_default_conv_exceeding_gemm_row_grid(cp):
     assert dispatch_stats().get("conv_direct") == 1
 
 
-def test_convolution_on_rectangular_non_donkey_shape(cp):
-    from hytorch.functions_conv import conv2d
-    from hytorch.backends.cuda.runtime import handwritten_backend
+@pytest.mark.parametrize("shape,filters,kernel,stride,pad,paths",[
+    ((2,4,25,29),7,(3,2),(1,1),(1,1),("conv_few_channels","input_columns_batched","dweight_images")),
+    ((3,9,21,38),17,(3,5),(1,2),(1,2),("conv_strip","input_columns","dweight_images")),
+    ((3,33,12,17),65,(3,3),(2,2),(1,1),("conv_im2col","input_columns_batched","col2im_dense")),
+])
+def test_dense_convolution_dispatch(cp,shape,filters,kernel,stride,pad,paths):
     rng=np.random.default_rng(61)
-    x0,w0=(cp.asarray(rng.normal(0,.1,s).astype('f')) for s in ((2,4,25,29),(7,4,3,2)))
-    gy=cp.asarray(rng.normal(0,.1,(2,7,25,30)).astype('f'))
+    x0,w0,b0=(cp.asarray(rng.normal(0,.1,s).astype('f'))
+              for s in (shape,(filters,shape[1],*kernel),(filters,)))
+    with backend():
+        upstream=conv2d(x0,w0,b0,stride,pad).shape
+    gy=cp.asarray(rng.normal(0,.1,upstream).astype('f'))
     values=[]
     dispatch_stats(reset=True)
-    for scope in (backend(),handwritten_backend()):
+    from contextlib import nullcontext
+    for scope in (backend(),nullcontext()):
         with scope:
-            x,w=Variable(x0),Variable(w0)
-            y=conv2d(x,w,pad=1);y.grad=Variable(gy);y.backward()
-            values.append((y.data,x.grad.data,w.grad.data))
+            x,w,b=Variable(x0),Variable(w0),Variable(b0)
+            y=conv2d(x,w,b,stride,pad);y.grad=Variable(gy);y.backward()
+            values.append((y.data,x.grad.data,w.grad.data,b.grad.data))
     for actual,ref in zip(values[1],values[0]):
         cp.testing.assert_allclose(actual,ref,atol=2e-5,rtol=2e-4)
     counts=dispatch_stats()
-    assert all(counts[k]>0 for k in ('conv_few_channels','input_columns_batched','dweight_splitk'))
+    assert counts["dweight_packed"] == 1
+    assert all(counts[k]>0 for k in paths)
 
 
 def test_classification_graph_replays_with_new_labels(cp):

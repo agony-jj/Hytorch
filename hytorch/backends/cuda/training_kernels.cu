@@ -62,25 +62,29 @@ API int hy_conv_few_channels(const float* x,const float* weights,const float* bi
     return (int)cudaGetLastError();
 }
 
-// Gather the activation gradient from the packed (C,KH,KW,N,OH,OW) layout.
-// Incrementing both taps by stride preserves the generic reduction order.
-template<int K, int S>
+// The two dense column layouts differ only in their batch and tap strides.
+template<int K, int S, bool PackedValid=false>
 __global__ void col2im_train(const float* columns, float* image,
-                             int n, int c, int h, int w, int oh, int ow) {
+                             int n,int c,int h,int w,int oh,int ow,int kh,int kw,int sh,int sw,
+                             int ph,int pw,int batch_step,int tap_step) {
+    if (K) {kh=kw=K;sh=sw=S;}
+    if (PackedValid) {ph=pw=0;batch_step=oh*ow;tap_step=n*oh*ow;}
     unsigned int i = blockIdx.x*blockDim.x + threadIdx.x;
     if (i >= n*c*h*w) return;
     int x=i%w, y=(i/w)%h, channel=(i/(w*h))%c, sample=i/(w*h*c);
+    int ty=y+ph, tx=x+pw;
+    int first_y=ty%sh, first_x=tx%sw;
     float v=0.f;
     #pragma unroll
-    for (int j=0; j<K; j+=S) {
-        int ky=y%S+j, sy=(y-ky)/S;
-        if (ky<K && y>=ky && sy<oh) {
+    for (int j=0; j<kh; j+=sh) {
+        int ky=first_y+j, sy=(ty-ky)/sh;
+        if (ky<kh && ty>=ky && sy<oh) {
             #pragma unroll
-            for (int k=0; k<K; k+=S) {
-                int kx=x%S+k, sx=(x-kx)/S;
-                if (kx<K && x>=kx && sx<ow) {
-                    int tap=(channel*K+ky)*K+kx;
-                    v+=columns[((tap*n+sample)*oh+sy)*ow+sx];
+            for (int k=0; k<kw; k+=sw) {
+                int kx=first_x+k, sx=(tx-kx)/sw;
+                if (kx<kw && tx>=kx && sx<ow) {
+                    int tap=(channel*kh+ky)*kw+kx;
+                    v+=columns[sample*batch_step+tap*tap_step+sy*ow+sx];
                 }
             }
         }
@@ -129,9 +133,22 @@ API int hy_col2im_train(const float* col, float* img, int n, int c, int h, int w
         dim3 grid((w+63)/64,(h+7)/8,n*c);
         col2im5s2_strip<<<grid,dim3(32,4),0,(cudaStream_t)stream>>>(col,img,n,c,h,w,oh,ow);
     } else if (k==5)
-        col2im_train<5,2><<<blocks,256,0,(cudaStream_t)stream>>>(col,img,n,c,h,w,oh,ow);
+        col2im_train<5,2,true><<<blocks,256,0,(cudaStream_t)stream>>>(col,img,n,c,h,w,oh,ow,5,5,2,2,0,0,oh*ow,n*oh*ow);
     else
-        col2im_train<3,1><<<blocks,256,0,(cudaStream_t)stream>>>(col,img,n,c,h,w,oh,ow);
+        col2im_train<3,1,true><<<blocks,256,0,(cudaStream_t)stream>>>(col,img,n,c,h,w,oh,ow,3,3,1,1,0,0,oh*ow,n*oh*ow);
+    return (int)cudaGetLastError();
+}
+
+API int hy_col2im_dense(const float* col,float* img,int n,int c,int h,int w,int kh,int kw,
+                        int sh,int sw,int ph,int pw,int oh,int ow,int batch_step,int tap_step,void* stream) {
+    unsigned blocks=((unsigned)(n*c*h*w)+255)/256;
+    cudaStream_t s=(cudaStream_t)stream;
+    if (kh==3 && kw==3 && sh==1 && sw==1)
+        col2im_train<3,1><<<blocks,256,0,s>>>(col,img,n,c,h,w,oh,ow,kh,kw,sh,sw,ph,pw,batch_step,tap_step);
+    else if (kh==3 && kw==3 && sh==2 && sw==2)
+        col2im_train<3,2><<<blocks,256,0,s>>>(col,img,n,c,h,w,oh,ow,kh,kw,sh,sw,ph,pw,batch_step,tap_step);
+    else
+        col2im_train<0,0><<<blocks,256,0,s>>>(col,img,n,c,h,w,oh,ow,kh,kw,sh,sw,ph,pw,batch_step,tap_step);
     return (int)cudaGetLastError();
 }
 
@@ -194,13 +211,21 @@ API int hy_rgb_dweight_splitk(const float* a, const float* b, float* out, float*
     return (int)cudaGetLastError();
 }
 
-// One block covers a rectangular part of the 36 x 600 weight gradient.
-template<int Rows, int Cols, bool FromImages, bool Generic=false>
+struct PatchGeometry {
+    int c,h,w,kh,kw,sh,sw,ph,pw,oh,ow;
+};
+
+// Each block reduces one tile of the weight gradient over a slice of the batch.
+template<int Rows, int Cols, bool FromImages, bool Generic=false, int Kernel=0>
 __global__ void conv2_weight_tiles(const float* a, const float* b, float* dst, int k,
-                                   int rows=36, int cols=600) {
+                                   int rows=36, int cols=600, PatchGeometry g={}) {
     if (!Generic) {rows=36;cols=600;}
+    if (FromImages && !Generic) g={24,31,98,5,5,2,2,0,0,14,47};
+    if (Kernel) g.kh=g.kw=Kernel;
+    int spatial=g.oh*g.ow;
     constexpr int KTile=16;
-    __shared__ float lhs[KTile][Rows+1], rhs[KTile][Cols];
+    constexpr bool spatial_loads=FromImages && Generic;
+    __shared__ float lhs[KTile][Rows+1], rhs[KTile][Cols+spatial_loads];
     int tid=threadIdx.x, warp=tid/32, lane=tid%32;
     int row0=Rows*blockIdx.y, col0=Cols*blockIdx.x;
     int tiles=(k+KTile-1)/KTile;
@@ -211,15 +236,21 @@ __global__ void conv2_weight_tiles(const float* a, const float* b, float* dst, i
         for (int i=tid; i<Rows*KTile; i+=128) {
             int row=i/KTile, q=i%KTile;
             int p=base+q;
-            int64_t index=FromImages ? (p/658*36+row0+row)*658+p%658 : (int64_t)(row0+row)*k+p;
+            int64_t index=FromImages ? ((unsigned)(p/spatial)*rows+row0+row)*spatial+p%spatial : (int64_t)(row0+row)*k+p;
             lhs[q][row]=(p<k && row0+row<rows) ? a[index] : 0.f;
         }
         for (int i=tid; i<KTile*Cols; i+=128) {
-            int q=i/Cols, col=i%Cols;
+            int q=spatial_loads?i%KTile:i/Cols, col=spatial_loads?i/KTile:i%Cols;
             int p=base+q, tap=col0+col;
-            int64_t index=FromImages ? ((p/658*24+tap/25)*31+p/47%14*2+tap/5%5)*98+p%47*2+tap%5
-                                     : (int64_t)p*cols+tap;
-            rhs[q][col]=(p<k && tap<cols) ? b[index] : 0.f;
+            bool valid=p<k && tap<cols;
+            int64_t index=(int64_t)p*cols+tap;
+            if (FromImages) {
+                int y=p/g.ow%g.oh*g.sh-g.ph+tap/g.kw%g.kh;
+                int x=p%g.ow*g.sw-g.pw+tap%g.kw;
+                valid=valid && (!Generic || ((unsigned)y<(unsigned)g.h && (unsigned)x<(unsigned)g.w));
+                index=(((unsigned)(p/spatial)*g.c+tap/(g.kh*g.kw))*g.h+y)*g.w+x;
+            }
+            rhs[q][col]=valid ? b[index] : 0.f;
         }
         __syncthreads();
         #pragma unroll
@@ -257,6 +288,26 @@ API int hy_dweight_splitk(const float* a,const float* b,float* out,float* partia
     return (int)cudaGetLastError();
 }
 
+API int hy_image_dweight(const float* gy,const float* x,float* out,float* partial,
+                         int batch,int c,int h,int w,int m,int kh,int kw,int sh,int sw,
+                         int ph,int pw,int oh,int ow,int slices,void* stream) {
+    int n=c*kh*kw, k=batch*oh*ow;
+    cudaStream_t s=(cudaStream_t)stream;
+    dim3 grid((n+63)/64,(m+15)/16,slices);
+    PatchGeometry geometry={c,h,w,kh,kw,sh,sw,ph,pw,oh,ow};
+    float* dst=slices==1?out:partial;
+    if (kh==3 && kw==3)
+        conv2_weight_tiles<16,64,true,true,3><<<grid,128,0,s>>>(gy,x,dst,k,m,n,geometry);
+    else if (kh==5 && kw==5)
+        conv2_weight_tiles<16,64,true,true,5><<<grid,128,0,s>>>(gy,x,dst,k,m,n,geometry);
+    else
+        conv2_weight_tiles<16,64,true,true><<<grid,128,0,s>>>(gy,x,dst,k,m,n,geometry);
+    cudaError_t status=cudaGetLastError();
+    if (status!=cudaSuccess || slices==1) return (int)status;
+    gemm_splitk_reduce<<<(m*n+127LL)/128,128,0,s>>>(partial,out,m*n,slices);
+    return (int)cudaGetLastError();
+}
+
 template<int Cols, bool FromImages>
 static int conv2_weight_product(const float* a, const float* b, float* out, float* partial,
                                 int k, int slices, void* stream) {
@@ -281,25 +332,26 @@ API int hy_conv2_image_dweight(const float* gy, const float* x, float* out, floa
 
 // Form gradient columns directly from OIHW weights and NCHW cotangents.
 // A thread block holds the complete channel reduction in shared memory.
-template<int Cols, int channels, int taps, int spatial>
+template<int Cols, int MaxChannels, int Taps=0, int Spatial=0>
 __global__ void input_gradient_columns(const float* gy, const float* weights,
-                                       float* columns, int batch) {
+                                       float* columns, int batch,int channels,int taps,int spatial) {
+    if (Taps) {channels=MaxChannels;taps=Taps;spatial=Spatial;}
     constexpr int rows=32;
-    __shared__ float left[channels][rows+1], right[channels][Cols];
+    __shared__ float left[MaxChannels][rows+1], right[MaxChannels][Cols];
     int tid=threadIdx.x, lane=tid%32, warp=tid/32;
     int row=blockIdx.y*rows, pos=blockIdx.x*Cols, count=batch*spatial;
-    for (int i=tid; i<channels*rows; i+=128) {
+    for (int i=tid; i<MaxChannels*rows; i+=128) {
         int ch=i/rows, tap=row+i%rows;
-        left[ch][i%rows]=tap<taps ? weights[ch*taps+tap] : 0.f;
+        left[ch][i%rows]=(Taps || ch<channels) && tap<taps ? weights[ch*taps+tap] : 0.f;
     }
-    for (int i=tid; i<channels*Cols; i+=128) {
+    for (int i=tid; i<MaxChannels*Cols; i+=128) {
         int ch=i/Cols, p=pos+i%Cols;
-        right[ch][i%Cols]=p<count ? gy[(p/spatial*channels+ch)*spatial+p%spatial] : 0.f;
+        right[ch][i%Cols]=(Taps || ch<channels) && p<count ? gy[(p/spatial*channels+ch)*spatial+p%spatial] : 0.f;
     }
     __syncthreads();
     float sums[rows/4][Cols/32]={};
     #pragma unroll
-    for (int ch=0; ch<channels; ++ch) {
+    for (int ch=0; ch<MaxChannels; ++ch) {
         #pragma unroll
         for (int i=0; i<rows/4; ++i)
             #pragma unroll
@@ -315,12 +367,19 @@ __global__ void input_gradient_columns(const float* gy, const float* weights,
         }
 }
 
-template<int Cols, int Channels, int Taps, int Spatial>
+template<int Cols, int Channels, int Taps=0, int Spatial=0>
 static int launch_input_columns(const float* gy, const float* weights, float* columns,
-                                int batch, void* stream) {
-    dim3 grid((batch*Spatial+Cols-1)/Cols,(Taps+31)/32);
-    input_gradient_columns<Cols,Channels,Taps,Spatial><<<grid,128,0,(cudaStream_t)stream>>>(gy,weights,columns,batch);
+                                int batch, void* stream,int channels=Channels,int taps=Taps,int spatial=Spatial) {
+    dim3 grid((batch*(int64_t)spatial+Cols-1)/Cols,(taps+31LL)/32);
+    input_gradient_columns<Cols,Channels,Taps,Spatial><<<grid,128,0,(cudaStream_t)stream>>>(gy,weights,columns,batch,channels,taps,spatial);
     return (int)cudaGetLastError();
+}
+
+API int hy_input_columns(const float* gy,const float* weights,float* columns,
+                         int batch,int channels,int taps,int spatial,void* stream) {
+    if (channels<=16) return launch_input_columns<64,16>(gy,weights,columns,batch,stream,channels,taps,spatial);
+    if (channels<=32) return launch_input_columns<64,32>(gy,weights,columns,batch,stream,channels,taps,spatial);
+    return launch_input_columns<64,64>(gy,weights,columns,batch,stream,channels,taps,spatial);
 }
 
 API int hy_conv2_input_columns(const float* gy, const float* weights, float* columns,
@@ -346,43 +405,75 @@ API int hy_conv5_input_columns(const float* gy, const float* weights, float* col
 }
 
 // Without a backward consumer for patch columns, read overlapping windows once.
-__global__ void conv2_valid_strip(const float* x, const float* weights, const float* bias, float* out) {
-    constexpr int positions=16, width=2*positions+3;
-    __shared__ float image[2][5][width], weight[50][37];
+template<int K, int S, bool Fixed=false, int TileFilters=32>
+__global__ void conv_strip(const float* x,const float* weights,const float* bias,float* out,
+                           PatchGeometry g,int outputs) {
+    if (Fixed) {g={24,31,98,5,5,2,2,0,0,14,47}; outputs=36;}
+    if (K) {g.kh=g.kw=K;g.sw=S;}
+    constexpr int positions=16, filters=Fixed?36:TileFilters;
+    int width=(positions-1)*g.sw+g.kw, taps=g.kh*g.kw;
+    extern __shared__ float dynamic_storage[];
+    __shared__ float fixed_storage[Fixed ? 2*5*35+50*37 : 1];
+    float* image=Fixed?fixed_storage:dynamic_storage;
+    float* weight=image+2*g.kh*width;
     int tid=threadIdx.x, lane=tid%16, group=tid/16;
-    int x0=blockIdx.x*positions, y=blockIdx.y, n=blockIdx.z;
-    float sums[5]={};
-    for (int input=0; input<24; input+=2) {
-        for (int i=tid; i<2*5*width; i+=128) {
-            int c=i/(5*width), dy=i/width%5, dx=i%width;
-            image[c][dy][dx]=x0*2+dx<98 ? x[((n*24+input+c)*31+y*2+dy)*98+x0*2+dx] : 0.f;
+    int strips=(g.ow+positions-1)/positions;
+    int x0=(Fixed?blockIdx.x:blockIdx.x%strips)*positions, y=blockIdx.y, n=blockIdx.z;
+    int filter0=Fixed?0:blockIdx.x/strips*filters;
+    float sums[(filters+7)/8]={};
+    for (int input=0; input<g.c; input+=2) {
+        for (int i=tid; i<2*g.kh*width; i+=128) {
+            int ch=input+i/(g.kh*width), iy=y*g.sh-g.ph+i/width%g.kh, ix=x0*g.sw-g.pw+i%width;
+            image[i]=((Fixed || (ch<g.c && (unsigned)iy<(unsigned)g.h)) && (unsigned)ix<(unsigned)g.w)
+                ? x[((n*g.c+ch)*g.h+iy)*g.w+ix] : 0.f;
         }
-        for (int i=tid; i<36*50; i+=128) {
-            int f=i/50, q=i%50;
-            weight[q][f]=weights[(f*24+input)*25+q];
+        for (int i=tid; i<filters*2*taps; i+=128) {
+            int f=i/(2*taps), q=i%(2*taps);
+            weight[q*(filters+1)+f]=(Fixed || (filter0+f<outputs && input+q/taps<g.c))
+                ? weights[((filter0+f)*g.c+input)*taps+q] : 0.f;
         }
         __syncthreads();
         #pragma unroll
-        for (int q=0; q<50; ++q) {
-            float value=image[q/25][q/5%5][lane*2+q%5];
+        for (int q=0; q<2*taps; ++q) {
+            float value=image[(q/g.kw)*width+lane*g.sw+q%g.kw];
             #pragma unroll
-            for (int j=0; j<5; ++j) {
+            for (int j=0; j<(filters+7)/8; ++j) {
                 int f=group+j*8;
-                if (f<36) sums[j]=fmaf(value,weight[q][f],sums[j]);
+                if (f<filters) sums[j]=fmaf(value,weight[q*(filters+1)+f],sums[j]);
             }
         }
         __syncthreads();
     }
     #pragma unroll
-    for (int j=0; j<5; ++j) {
-        int f=group+j*8;
-        if (f<36 && x0+lane<47)
-            out[((n*36+f)*14+y)*47+x0+lane]=sums[j]+(bias ? bias[f] : 0.f);
+    for (int j=0; j<(filters+7)/8; ++j) {
+        int f=filter0+group+j*8;
+        if (f<outputs && f<filter0+filters && x0+lane<g.ow)
+            out[((n*outputs+f)*g.oh+y)*g.ow+x0+lane]=sums[j]+(bias ? bias[f] : 0.f);
     }
 }
 
 API int hy_conv2_valid(const float* x, const float* weights, const float* bias, float* out,
                        int batch, void* stream) {
-    conv2_valid_strip<<<dim3(3,14,batch),128,0,(cudaStream_t)stream>>>(x,weights,bias,out);
+    conv_strip<5,2,true><<<dim3(3,14,batch),128,0,(cudaStream_t)stream>>>(x,weights,bias,out,{},36);
+    return (int)cudaGetLastError();
+}
+
+API int hy_conv_strip(const float* x,const float* weights,const float* bias,float* out,
+                      int n,int c,int h,int w,int oc,int kh,int kw,int sh,int sw,
+                      int ph,int pw,int oh,int ow,void* stream) {
+    PatchGeometry g={c,h,w,kh,kw,sh,sw,ph,pw,oh,ow};
+    bool wide=kh==5 && kw==5 && sw==2 && oc>32 && oc<=48;
+    int filters=wide?48:32;
+    dim3 grid(((ow+15LL)/16)*((oc+filters-1LL)/filters),oh,n);
+    size_t shared=(2*kh*(15*sw+kw)+2*kh*kw*(filters+1))*sizeof(float);
+    cudaStream_t s=(cudaStream_t)stream;
+    if (kh==3 && kw==3 && sw==1)
+        conv_strip<3,1><<<grid,128,shared,s>>>(x,weights,bias,out,g,oc);
+    else if (wide)
+        conv_strip<5,2,false,48><<<grid,128,shared,s>>>(x,weights,bias,out,g,oc);
+    else if (kh==5 && kw==5 && sw==2)
+        conv_strip<5,2><<<grid,128,shared,s>>>(x,weights,bias,out,g,oc);
+    else
+        conv_strip<0,0><<<grid,128,shared,s>>>(x,weights,bias,out,g,oc);
     return (int)cudaGetLastError();
 }

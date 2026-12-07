@@ -4,6 +4,14 @@
 
 当前已接通真实单卡链路：Master → Scheduler → Benchmark → Training Builder（配置生成与组件构建）→ Training Runner → Reporter。训练过程中可启用 GPU Monitor、算子选择、效果评估及 Memory 记录。旧 mock 入口保留用于回归。PS 当前仅支持单进程配置，不执行多卡或多服务器训练。
 
+## RTX 4070 手写 CUDA 交付
+
+GPU FP32 默认使用手写 CUDA C，编译后直接调用普通框架 API 即可。普通稠密卷积按通道、核尺寸、步幅和填充自动选择实现。TrainingRunner 为满足条件的普通 SGD 自动捕获完整训练步。CuPy 负责数组、内存和流，显式 CuPy 对照及覆盖范围见使用说明。
+
+- [手写 CUDA 使用、编译与 ResNet-50 完整复现](docs/cuda_usage.md)
+- [本次与历史实验报告、PDF 和原始记录](docs/reports/README.md)
+- [Udacity Unity 模拟器接入说明](docs/simulator.md)
+
 ## 目录与协作入口
 
 | 目录 | 内容 |

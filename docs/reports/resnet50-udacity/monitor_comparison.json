@@ -1,0 +1,22 @@
+{
+  "cupy": {
+    "forward_loss_ms": 2677.0804443359375,
+    "backward_ms": 1717.6954956054688,
+    "sgd_ms": 24.561152458190918,
+    "loader_wait_s": 0.8152027510000153,
+    "batch_processing_s": 13.797632359999994,
+    "device_peak_mib": 5429.12109375,
+    "utilization_pct": 29.897260273972602,
+    "monitor_samples": 146
+  },
+  "torch": {
+    "forward_loss_ms": 953.6755676269531,
+    "backward_ms": 445.54962158203125,
+    "sgd_ms": 343.67173767089844,
+    "loader_wait_s": 1.489198818000034,
+    "batch_processing_s": 7.537019158999982,
+    "device_peak_mib": 3445.99609375,
+    "utilization_pct": 28.032967032967033,
+    "monitor_samples": 91
+  }
+}
