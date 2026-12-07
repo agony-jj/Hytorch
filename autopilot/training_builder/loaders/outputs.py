@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from functools import partial
 from contextlib import nullcontext
+from time import perf_counter
 
 import numpy as np
 from hytorch import metrics as M
@@ -40,6 +41,8 @@ class ConfiguredTrainer(Trainer):
     def __init__(self, *args, classification=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.classification = classification
+        self.handwritten = False
+        self.sample_step = False
 
     def _phase(self, operation, *args):
         if self.classification is None:
@@ -54,8 +57,57 @@ class ConfiguredTrainer(Trainer):
 
     def train_one_epoch(self, train_loader, epoch=1):
         self.monitor_epoch = epoch
+        if self.handwritten:
+            self.graphs = {}
+        if getattr(self, 'monitor', None):
+            train_loader = self._timed_batches(train_loader, epoch)
+            self.sample_step = True
         with self.monitor.phase('train', epoch, self.monitor_sync) if getattr(self, 'monitor', None) else nullcontext():
             return self._phase(super().train_one_epoch, train_loader, epoch)
+
+    def _timed_batches(self, loader, epoch):
+        wait = compute = 0.0
+        start = perf_counter()
+        for batch in loader:
+            ready = perf_counter()
+            wait += ready - start
+            yield batch
+            start = perf_counter()
+            compute += start - ready
+        self.recorder.log("training_phase_times", epoch=epoch, loader_wait_s=wait,
+                          batch_processing_s=compute)
+
+    def _eager_step(self, x, t):
+        from hytorch import Variable, cuda
+        if self.handwritten:
+            x = Variable(x, requires_grad=False)
+        if not self.sample_step:
+            return super().training_step(x, t)
+        self.sample_step = False
+        if cuda.get_array_module(x) is np:
+            return super().training_step(x, t)
+        events = [cuda.cp.cuda.Event() for _ in range(4)]
+        events[0].record()
+        outputs = super().training_step(x, t, events)
+        events[-1].synchronize()
+        times = [cuda.cp.cuda.get_elapsed_time(a, b) for a, b in zip(events, events[1:])]
+        self.recorder.log("sampled_eager_step", epoch=self.monitor_epoch, step=self.global_step,
+                          forward_loss_ms=times[0], backward_ms=times[1], sgd_ms=times[2])
+        return outputs
+
+    def training_step(self, x, t):
+        if not self.handwritten:
+            return self._eager_step(x, t)
+        from hytorch.backends.cuda.graph import CapturedStep
+
+        key = (x.shape, t.shape, self.optimizer.lr)
+        if key not in self.graphs:
+            # First real update initializes lazy weights and warms CuPy kernels.
+            self.graphs[key] = None
+            return self._eager_step(x, t)
+        if self.graphs[key] is None:
+            self.graphs[key] = CapturedStep(self._eager_step, x, t)
+        return self.graphs[key](x, t)
 
     def evaluate(self, loader, prefix=None):
         with self.monitor.phase('validation' if prefix else 'test', getattr(self, 'monitor_epoch', 0), self.monitor_sync) if getattr(self, 'monitor', None) else nullcontext():

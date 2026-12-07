@@ -52,17 +52,27 @@ class Conv2d(Function):
         super().__init__()
         self.stride = pair(stride)
         self.pad = pair(pad)
+        self.columns = None
 
     def forward(self, x, W, b):
         xp = cuda.get_array_module(x)
 
-        from hytorch.backends.cuda.runtime import selected, conv2d as native_conv, current_config
+        from hytorch.backends.cuda.runtime import (
+            selected, conv2d as native_conv, current_config, capturing_step, image_dweight_enabled,
+        )
         mode = selected("conv", x)
         from hytorch.backends.cuda.runtime import _counts
         _counts['path_conv_' + (mode or 'default')] += 1
         if mode is not None:
+            config = current_config()
+            if (config.get("training_kernels") and mode == "im2col" and Config.enable_backprop
+                    and capturing_step.get() and config["dweight"] == "packed"
+                    and not image_dweight_enabled(x, W.shape[0], W.shape[2:], self.stride, self.pad)):
+                y, self.columns = native_conv(x, W, b, self.stride, self.pad, variant=mode,
+                                              tile=config["tile"], keep_columns=True)
+                return y
             return native_conv(x, W, b, self.stride, self.pad,
-                               variant=mode, tile=current_config()["tile"])
+                               variant=mode, tile=config["tile"])
 
         if xp is np:
             return conv2d_cpu_im2col_gemm_array(x, W, b, self.stride, self.pad)
@@ -77,7 +87,7 @@ class Conv2d(Function):
             gx = deconv2d(gy, W, b=None, stride=self.stride, pad=self.pad,
                           outsize=(x.shape[2], x.shape[3]))
         # ==== gW ====
-        gW = Conv2DGradW(self)(x, gy)
+        gW = Conv2DGradW(self, self.columns)(x, gy)
         # ==== gb ====
         gb = None
         if b.data is not None:
@@ -111,7 +121,11 @@ class Deconv2d(Function):
             out_h, out_w = pair(self.outsize)
         img_shape = (N, OC, out_h, out_w)
 
-        gcol = xp.tensordot(Weight, x, (0, 1))
+        from hytorch.backends.cuda.runtime import current_config, deconv_columns
+        if xp is not np and current_config().get("training_kernels"):
+            gcol = deconv_columns(x, Weight)
+        else:
+            gcol = xp.tensordot(Weight, x, (0, 1))
         gcol = xp.rollaxis(gcol, 3)
         y = col2im_array(gcol, img_shape, (KH, KW), self.stride, self.pad,
                          to_matrix=False)
@@ -141,7 +155,8 @@ def deconv2d(x, W, b=None, stride=1, pad=0, outsize=None):
 
 
 class Conv2DGradW(Function):
-    def __init__(self, conv2d):
+    def __init__(self, conv2d, columns=None):
+        self.columns = columns
         W = conv2d.inputs[1]
         kh, kw = W.shape[2:]
         self.kernel_size = (kh, kw)
@@ -163,8 +178,10 @@ class Conv2DGradW(Function):
         _counts['path_dweight_' + current_config().get('dweight','cupy')] += 1
         if current_config().get("dweight", "cupy") == "packed":
             try:
-                return packed_dweight(x, gy, self.kernel_size, self.stride, self.pad)
+                return packed_dweight(x, gy, self.kernel_size, self.stride, self.pad, self.columns)
             except NotImplementedError:
+                if current_config().get("training_kernels"):
+                    raise
                 _counts["dweight_fallback"] += 1
         col = im2col_array(x, self.kernel_size, self.stride, self.pad,
                            to_matrix=False)

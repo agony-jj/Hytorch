@@ -84,7 +84,9 @@ Test-Path data/udacity/donkey_center
 Test-Path data/udacity/benchmark_split.json
 ```
 
-脚本不下载数据，只接受 SHA-256 为 `7ca6aba7f72df475de32959b3b7a5a825b345c94307e715639dc2a13eb61dd0c` 的原始压缩包，生成 64 张训练、16 张验证和 16 张测试图片。已有数据时不必重复准备，脚本要求图片输出目录为空。这是链路验收小样本，不代表完整任务性能评测。
+默认小样本模式读取本地原始压缩包，校验已有的 SHA-256 记录后生成 64 张训练、16 张验证和 16 张测试图片，用于链路验收。已有数据时不必重复准备，脚本要求图片输出目录为空。
+
+完整 Udacity 数据的单卡训练可直接从 Training Builder 的命令行启动。FP32 DonkeyNet 使用零 dropout、SGD 和手写 CUDA C 训练步，支持显式选择 CuPy 对照。构建、复测和 RTX 4070 的记录见 [Udacity CUDA 训练](docs/udacity_cuda_training.md)。
 
 ## 4. 启动前提供 API Key
 
