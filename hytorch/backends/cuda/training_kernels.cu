@@ -1,41 +1,64 @@
-// RGB 5x5 stride-two convolution. Warp lanes cover adjacent output pixels.
-// Each thread reuses its input values for six filters and two scanlines.
-__global__ void rgb_conv5s2(const float* x, const float* weights, const float* bias,
-                            float* out, int h, int w, int oh, int ow) {
-    int col = blockIdx.x*32 + threadIdx.x, row = blockIdx.y*2;
-    int sample = blockIdx.z, channel = threadIdx.y;
-    if (col >= ow) return;
-    float sum[2][6] = {};
+// A lane computes two scanlines across several filters, reusing input pixels.
+// The original RGB tile remains a compile-time instantiation of the same kernel.
+template<bool RGB5>
+__global__ void conv_few_channels(const float* x,const float* weights,const float* bias,float* out,
+                                  int c,int h,int w,int oc,int kh,int kw,int sh,int sw,
+                                  int ph,int pw,int oh,int ow) {
+    constexpr int filters=RGB5?6:4;
+    if (RGB5) {c=3;oc=24;kh=kw=5;sh=sw=2;ph=pw=0;}
+    int tiles=(ow+31)/32;
+    int col=(RGB5?blockIdx.x:blockIdx.x%tiles)*32+threadIdx.x;
+    int row=(RGB5?blockIdx.y:blockIdx.x/tiles)*2;
+    int first=(RGB5?0:blockIdx.y*4*filters)+threadIdx.y;
+    if (col>=ow || first>=oc) return;
+    float sums[2][filters]={};
     #pragma unroll
-    for (int c=0; c<3; ++c) {
+    for (int ic=0;ic<c;++ic) {
         #pragma unroll
-        for (int ky=0; ky<5; ++ky) {
+        for (int ky=0;ky<kh;++ky) {
+            int y=row*sh+ky-ph;
             #pragma unroll
-            for (int kx=0; kx<5; ++kx) {
-                int i=((sample*3+c)*h+row*2+ky)*w+col*2+kx;
-                float a=x[i], b=row+1<oh ? x[i+2*w] : 0.f;
+            for (int kx=0;kx<kw;++kx) {
+                int ix=col*sw+kx-pw;
+                if (!RGB5 && (unsigned)ix>=(unsigned)w) continue;
+                int64_t base=((int64_t)blockIdx.z*c+ic)*h*w+ix;
+                float a=(RGB5 || (unsigned)y<(unsigned)h)?x[base+(int64_t)y*w]:0.f;
+                float b=(row+1<oh && (RGB5 || (unsigned)(y+sh)<(unsigned)h))?x[base+(int64_t)(y+sh)*w]:0.f;
                 #pragma unroll
-                for (int j=0; j<6; ++j) {
-                    float weight=weights[(channel+4*j)*75+c*25+ky*5+kx];
-                    sum[0][j]=fmaf(a,weight,sum[0][j]);
-                    sum[1][j]=fmaf(b,weight,sum[1][j]);
+                for (int j=0;j<filters;++j) {
+                    int f=first+4*j;
+                    if (RGB5 || f<oc) {
+                        float v=weights[((f*c+ic)*kh+ky)*kw+kx];
+                        sums[0][j]=fmaf(a,v,sums[0][j]);
+                        sums[1][j]=fmaf(b,v,sums[1][j]);
+                    }
                 }
             }
         }
     }
     #pragma unroll
-    for (int j=0; j<6; ++j) {
-        int f=channel+j*4;
-        int dst=((sample*24+f)*oh+row)*ow+col;
-        float b=bias ? bias[f] : 0.f;
-        out[dst]=sum[0][j]+b;
-        if (row+1<oh) out[dst+ow]=sum[1][j]+b;
+    for (int j=0;j<filters;++j) {
+        int f=first+4*j;
+        if (RGB5 || f<oc) {
+            int dst=((blockIdx.z*oc+f)*oh+row)*ow+col;
+            float v=bias?bias[f]:0.f;
+            out[dst]=sums[0][j]+v;
+            if (row+1<oh) out[dst+ow]=sums[1][j]+v;
+        }
     }
 }
-API int hy_rgb5s2(const float* x, const float* weights, const float* bias, float* out,
-                  int batch, int h, int w, int oh, int ow, void* stream) {
-    dim3 grid((ow+31)/32,(oh+1)/2,batch);
-    rgb_conv5s2<<<grid,dim3(32,4),0,(cudaStream_t)stream>>>(x,weights,bias,out,h,w,oh,ow);
+
+API int hy_rgb5s2(const float* x,const float* weights,const float* bias,float* out,
+                  int n,int h,int w,int oh,int ow,void* stream) {
+    dim3 grid((ow+31)/32,(oh+1)/2,n);
+    conv_few_channels<true><<<grid,dim3(32,4),0,(cudaStream_t)stream>>>(x,weights,bias,out,3,h,w,24,5,5,2,2,0,0,oh,ow);
+    return (int)cudaGetLastError();
+}
+
+API int hy_conv_few_channels(const float* x,const float* weights,const float* bias,float* out,
+        int n,int c,int h,int w,int oc,int kh,int kw,int sh,int sw,int ph,int pw,int oh,int ow,void* stream) {
+    dim3 grid(((ow+31LL)/32)*((oh+1LL)/2),(oc+15)/16,n);
+    conv_few_channels<false><<<grid,dim3(32,4),0,(cudaStream_t)stream>>>(x,weights,bias,out,c,h,w,oc,kh,kw,sh,sw,ph,pw,oh,ow);
     return (int)cudaGetLastError();
 }
 
@@ -172,8 +195,10 @@ API int hy_rgb_dweight_splitk(const float* a, const float* b, float* out, float*
 }
 
 // One block covers a rectangular part of the 36 x 600 weight gradient.
-template<int Rows, int Cols, bool FromImages>
-__global__ void conv2_weight_tiles(const float* a, const float* b, float* dst, int k) {
+template<int Rows, int Cols, bool FromImages, bool Generic=false>
+__global__ void conv2_weight_tiles(const float* a, const float* b, float* dst, int k,
+                                   int rows=36, int cols=600) {
+    if (!Generic) {rows=36;cols=600;}
     constexpr int KTile=16;
     __shared__ float lhs[KTile][Rows+1], rhs[KTile][Cols];
     int tid=threadIdx.x, warp=tid/32, lane=tid%32;
@@ -187,14 +212,14 @@ __global__ void conv2_weight_tiles(const float* a, const float* b, float* dst, i
             int row=i/KTile, q=i%KTile;
             int p=base+q;
             int64_t index=FromImages ? (p/658*36+row0+row)*658+p%658 : (int64_t)(row0+row)*k+p;
-            lhs[q][row]=p<k ? a[index] : 0.f;
+            lhs[q][row]=(p<k && row0+row<rows) ? a[index] : 0.f;
         }
         for (int i=tid; i<KTile*Cols; i+=128) {
             int q=i/Cols, col=i%Cols;
             int p=base+q, tap=col0+col;
             int64_t index=FromImages ? ((p/658*24+tap/25)*31+p/47%14*2+tap/5%5)*98+p%47*2+tap%5
-                                     : (int64_t)p*600+tap;
-            rhs[q][col]=(p<k && tap<600) ? b[index] : 0.f;
+                                     : (int64_t)p*cols+tap;
+            rhs[q][col]=(p<k && tap<cols) ? b[index] : 0.f;
         }
         __syncthreads();
         #pragma unroll
@@ -211,14 +236,25 @@ __global__ void conv2_weight_tiles(const float* a, const float* b, float* dst, i
         }
         __syncthreads();
     }
-    dst+=(int64_t)blockIdx.z*36*600;
+    dst+=(int64_t)blockIdx.z*rows*cols;
     #pragma unroll
     for (int i=0; i<Rows/4; ++i)
         #pragma unroll
         for (int j=0; j<Cols/32; ++j) {
             int col=col0+lane+32*j;
-            if (col<600) dst[(row0+warp+4*i)*600+col]=accum[i][j];
+            int row=row0+warp+4*i;
+            if (row<rows && col<cols) dst[row*cols+col]=accum[i][j];
         }
+}
+
+API int hy_dweight_splitk(const float* a,const float* b,float* out,float* partial,
+                          int m,int n,int k,int slices,void* stream) {
+    cudaStream_t s=(cudaStream_t)stream;
+    conv2_weight_tiles<16,64,false,true><<<dim3((n+63)/64,(m+15)/16,slices),128,0,s>>>(a,b,partial,k,m,n);
+    cudaError_t status=cudaGetLastError();
+    if (status!=cudaSuccess) return (int)status;
+    gemm_splitk_reduce<<<(m*n+127LL)/128,128,0,s>>>(partial,out,m*n,slices);
+    return (int)cudaGetLastError();
 }
 
 template<int Cols, bool FromImages>

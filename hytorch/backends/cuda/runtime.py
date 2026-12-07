@@ -10,8 +10,9 @@ import operator
 import struct
 import numpy as np
 
-_config = ContextVar("hytorch_cuda_backend", default={
-    "matmul": "cupy", "conv": "cupy", "pool": "cupy", "tile": 16, "col2im": "cupy", "dweight": "cupy", "metadata_cache": False, "relu_backward": "original"})
+_handwritten = dict(matmul="shared", conv="im2col", pool="native", tile=16, col2im="native",
+                    dweight="packed", metadata_cache=True, relu_backward="fused", training_kernels=True)
+_config = ContextVar("hytorch_cuda_backend", default=_handwritten)
 _counts = Counter()
 capturing_step = ContextVar("hytorch_capturing_step", default=False)
 _library = None
@@ -20,6 +21,24 @@ _dll_directories = []
 
 def current_config():
     return dict(_config.get())
+
+
+def training_kernels_enabled():
+    return bool(_config.get().get("training_kernels"))
+
+
+def handwritten_backend():
+    return backend(**_handwritten)
+
+
+def backend_name():
+    config = _config.get()
+    if config == _handwritten:
+        return "handwritten"
+    if (not config.get("training_kernels") and config["relu_backward"] == "original"
+            and all(config[key] == "cupy" for key in ("matmul", "conv", "pool", "col2im", "dweight"))):
+        return "cupy"
+    return "configured"
 
 
 def dispatch_stats(reset=False):
@@ -77,11 +96,17 @@ def load_library():
         signatures = {
             "hy_cuda_abi_version": [], "hy_cuda_error": [i],
             "hy_gemm": [p]*3 + [i]*5 + [p],
+            "hy_bmm": [p]*3 + [i]*4 + [ct.c_int64]*2 + [p],
+            "hy_conv_few_channels": [p]*4 + [i]*13 + [p],
+            "hy_batchnorm": [p]*8 + [i]*3 + [ct.c_float]*2 + [i,p],
+            "hy_batchnorm_backward": [p]*8 + [i]*3 + [p],
+            "hy_cross_entropy": [p]*4 + [i]*3 + [p],
             "hy_conv2_dweight": [p]*4 + [i]*2 + [p],
             "hy_conv2_image_dweight": [p]*4 + [i]*2 + [p],
             **dict.fromkeys(_INPUT_COLUMNS.values(), [p]*3 + [i, p]),
             "hy_conv2_valid": [p]*4 + [i, p],
             "hy_rgb_dweight_splitk": [p]*4 + [i]*2 + [p],
+            "hy_dweight_splitk": [p]*4 + [i]*4 + [p],
             "hy_rgb5s2": [p]*4 + [i]*5 + [p],
             "hy_col2im_train": [p]*2 + [i]*7 + [p],
             "hy_im2col": [p]*2 + [i]*12 + [p],
@@ -158,6 +183,23 @@ def backward_matmul(a, b):
     return gemm(a, b, variant="shared", tile=_config.get()["tile"])
 
 
+def batch_gemm(a, b):
+    """Row-major batched product; a 2-D operand is shared by all samples."""
+    import cupy as cp
+    a,b = _arrays(a,b)
+    m,k = a.shape[-2:]
+    n = b.shape[-1]
+    batch = a.shape[0] if a.ndim == 3 else b.shape[0]
+    if k != b.shape[-2] or (a.ndim == b.ndim == 3 and a.shape[0] != b.shape[0]):
+        raise ValueError("incompatible batched GEMM shapes")
+    _shape_ok((batch,m,n))
+    out = cp.empty((batch,m,n), dtype=cp.float32)
+    _call("hy_bmm",_ptr(a),_ptr(b),_ptr(out),batch,m,n,k,
+          m*k if a.ndim == 3 else 0,k*n if b.ndim == 3 else 0)
+    _counts["batched_gemm"] += 1
+    return out
+
+
 def deconv_columns(gy, weight):
     """Map upstream gradients to the layout consumed by col2im."""
     channels, inputs, kh, kw = weight.shape
@@ -171,6 +213,10 @@ def deconv_columns(gy, weight):
         _call(name, _ptr(gy), _ptr(weight), _ptr(columns), batch)
         _counts[name[3:]] += 1
         return columns
+    if inputs*kh*kw <= 16*65535 and hasattr(load_library(),"hy_bmm"):
+        values = batch_gemm(weight.reshape(channels,-1).T, gy.reshape(batch,channels,-1))
+        _counts["input_columns_batched"] += 1
+        return values.reshape(batch,inputs,kh,kw,height,width).transpose(1,2,3,0,4,5)
     left = weight.reshape(channels, -1).T
     right = gy.transpose(1, 0, 2, 3).reshape(channels, -1)
     return backward_matmul(left, right).reshape(inputs, kh, kw, batch, height, width)
@@ -271,6 +317,14 @@ def conv2d(x, w, b=None, stride=1, pad=0, variant="im2col", tile=16, keep_column
     if b is not None and b.shape != (oc,):
         raise ValueError("Bias must have shape (out_channels,)")
     _shape_ok((n, oc, oh, ow))
+    if (training_kernels_enabled() and variant == "im2col" and (kh,kw,sh,sw,ph,pw)==(1,1,1,1,0,0)
+            and oc <= 16*65535 and hasattr(load_library(),"hy_bmm")):
+        y = batch_gemm(w.reshape(oc,c),x.reshape(n,c,h*wi)).reshape(n,oc,h,wi)
+        if b is not None:
+            from .full_native import elementwise
+            y = elementwise(y,b.reshape(1,oc,1,1),op=1)
+        _counts["conv_pointwise"] += 1
+        return (y,None) if keep_columns else y
     y = cp.empty((n, oc, oh, ow), dtype=cp.float32)
     col = None
     if (_config.get().get("training_kernels") and variant == "im2col" and
@@ -278,12 +332,17 @@ def conv2d(x, w, b=None, stride=1, pad=0, variant="im2col", tile=16, keep_column
             n <= 65535 and oh <= 131070 and hasattr(load_library(), "hy_rgb5s2")):
         _call("hy_rgb5s2", _ptr(x), _ptr(w), _ptr(b), _ptr(y), n, h, wi, oh, ow)
         variant = "rgb5s2"
+    elif (training_kernels_enabled() and variant == "im2col" and c <= 4
+          and n <= 65535 and oc <= 4*65535 and hasattr(load_library(),"hy_conv_few_channels")):
+        _call("hy_conv_few_channels",_ptr(x),_ptr(w),_ptr(b),_ptr(y),n,c,h,wi,oc,kh,kw,sh,sw,ph,pw,oh,ow)
+        variant = "few_channels"
     elif (_config.get().get("training_kernels") and variant == "im2col" and not keep_columns
           and n in (2, 4, 8, 16) and (c,h,wi,oc,kh,kw,sh,sw,ph,pw) == (24,31,98,36,5,5,2,2,0,0)
           and hasattr(load_library(), "hy_conv2_valid")):
         _call("hy_conv2_valid", _ptr(x), _ptr(w), _ptr(b), _ptr(y), n)
         variant = "valid_strip"
-    elif variant == "direct":
+    elif variant == "direct" or n*oh*ow > tile*65535 or n*oh*ow*c*kh*kw > 2**31-1:
+        variant = "direct"
         _call("hy_conv", _ptr(x), _ptr(w), _ptr(b), _ptr(y),
               n, c, h, wi, oc, kh, kw, sh, sw, ph, pw, oh, ow)
     else:
@@ -308,14 +367,22 @@ def max_pool2d(x, kernel, stride=1, pad=0):
     return y, indexes
 
 
-def selected(op, x):
+def selected(op, x, *operands):
     """CPU / non-FP32 paths retain existing semantics, with visible counters."""
     mode = _config.get()[op]
     if mode in ("cupy", "original"):
         return None
     from hytorch import cuda
-    if cuda.get_array_module(x) is np or x.dtype != np.float32:
+    arrays = (x, *(a for a in operands if a is not None))
+    if any(cuda.get_array_module(a) is np or a.dtype != np.float32 for a in arrays):
         _counts[op + "_fallback_cpu_or_dtype"] += 1
+        return None
+    if any(not 0 < a.size <= 2**31-1 for a in arrays):
+        _counts[op + "_fallback_shape"] += 1
+        return None
+    if op == "matmul" and (any(a.ndim != 2 for a in arrays) or x.shape[0] > _config.get()["tile"] * 65535
+                           or (operands and x.shape[0] * operands[0].shape[1] > 2**31-1)):
+        _counts["matmul_fallback_shape"] += 1
         return None
     return mode
 
@@ -415,7 +482,10 @@ def packed_dweight(x, gy, kernel, stride=1, pad=0, columns=None):
     col = columns
     if col is None and image_dweight_enabled(x, gy.shape[1], kernel, stride, pad):
         return _conv2_dweight(gy, x, 28, from_images=True).reshape(gy.shape[1],c,kh,kw)
-    if col is None:
+    if col is None and (kh,kw,sh,sw,ph,pw)==(1,1,1,1,0,0):
+        from .full_native import reshape
+        col = reshape(x.transpose(0,2,3,1),(n*oh*ow,c))
+    elif col is None:
         x = cp.ascontiguousarray(x)
         col = _unfold(x, g)
     else:
@@ -427,8 +497,16 @@ def packed_dweight(x, gy, kernel, stride=1, pad=0, columns=None):
     elif (_config.get().get("training_kernels") and (c, gy.shape[1], kh, kw) == (24, 36, 5, 5)
           and gm.shape[1] in (1316, 2632)):
         product = _conv2_dweight(gm, col, 28)
+    elif (training_kernels_enabled() and gm.shape[1]>=1024 and gm.shape[0]*col.shape[1]<=65536
+          and hasattr(load_library(),"hy_dweight_splitk")):
+        gm,col = _arrays(gm,col)
+        m,k=gm.shape; width=col.shape[1]; slices=min(32,(k+127)//128)
+        product=cp.empty((m,width),dtype=cp.float32)
+        partial=cp.empty((slices,m,width),dtype=cp.float32)
+        _call("hy_dweight_splitk",_ptr(gm),_ptr(col),_ptr(product),_ptr(partial),m,width,k,slices)
+        _counts["dweight_splitk"]+=1
     else:
-        product = backward_matmul(gm, col) if _config.get().get("training_kernels") else gm @ col
+        product = backward_matmul(gm, col)
     result = product.reshape(gy.shape[1],c,kh,kw)
     _counts["dweight_packed"] += 1
     return result

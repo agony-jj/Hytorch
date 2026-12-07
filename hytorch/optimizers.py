@@ -104,7 +104,6 @@ class SGD(Optimizer):
                     return super().update()
                 finally:
                     native._state.reset(token)
-            return super().update()
         if type(self) is not SGD or self.backend != "native":
             return super().update()
         params = [p for p in self.target.params() if p.grad is not None]

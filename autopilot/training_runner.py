@@ -42,30 +42,32 @@ class TrainingRunner:
         try:
             trainer = program.create_trainer()
             selection = controls.get('steering_backend', 'auto')
-            eligible = getattr(program, 'handwritten_steering', False)
+            eligible = getattr(program, 'graph_eligible', False)
             tuning = controls['operator_optimization']['activation'] != 'off'
-            if selection == 'handwritten' and (not eligible or tuning):
-                raise ValueError('Handwritten steering requires fixed GPU DonkeyNet, dropout=0 and plain SGD')
+            if selection == 'handwritten' and (not program.runtime.gpu or tuning):
+                raise ValueError('Fixed handwritten CUDA requires a GPU and operator optimization off')
             if selection == 'cupy' and tuning:
                 raise ValueError('Fixed CuPy and automatic operator selection cannot be combined')
-            if eligible and not tuning:
+            if program.runtime.gpu:
                 from hytorch.backends.cuda import runtime as rt
-                trainer.handwritten = selection != 'cupy'
+                if selection == 'cupy':
+                    execution.enter_context(rt.backend())
+                elif selection == 'handwritten':
+                    execution.enter_context(rt.handwritten_backend())
+                trainer.handwritten = (eligible and not tuning and rt.training_kernels_enabled()
+                                       and controls.get('cuda_graph','auto') == 'auto')
                 if trainer.handwritten:
                     parent = cuda.cp.cuda.get_current_stream()
                     stream = cuda.cp.cuda.Stream(non_blocking=True)
                     stream.wait_event(parent.record())
                     execution.enter_context(stream)
                     execution.callback(lambda: parent.wait_event(stream.record()))
-                    execution.enter_context(rt.backend(matmul='shared', conv='im2col', pool='native',
-                        col2im='native', dweight='packed', metadata_cache=True, relu_backward='fused',
-                        training_kernels=True))
                     execution.callback(setattr, trainer.optimizer, 'backend', trainer.optimizer.backend)
                     trainer.optimizer.backend = 'native'
-                else:
-                    execution.enter_context(rt.backend())
                 counts_before = Counter(rt.dispatch_stats())
-                recorder.log('steering_backend', implementation='handwritten' if trainer.handwritten else 'cupy')
+                implementation = 'operator_loop' if tuning else rt.backend_name()
+                recorder.log('steering_backend', implementation=implementation, graph_eligible=trainer.handwritten,
+                             operators=rt.current_config())
             if controls['gpu_monitor']['activation'] == 'on':
                 from .gpu_monitor import GPUMonitor
                 try:
@@ -109,7 +111,7 @@ class TrainingRunner:
                 if "steering_trace" in program.outputs.visualization:
                     _steering_trace(program, loaders.test)
             training["status"] = "completed"
-            if eligible and not tuning:
+            if program.runtime.gpu:
                 recorder.log('steering_dispatch', counts=dict(Counter(rt.dispatch_stats()) - counts_before),
                              updates=trainer.global_step)
         except (Exception, KeyboardInterrupt) as exc:

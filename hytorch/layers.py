@@ -253,7 +253,7 @@ def dropout(x, p=0.5, seed=None):
     if not hytorch.Config.train or p <= 0:
         return x
     from hytorch.backends.cuda import full_native as native
-    if native.active():
+    if native.active() or (native.rt.training_kernels_enabled() and cuda.get_array_module(x.data) is not np):
         native.fallback("Dropout", "only p=0 is declared native")
     if p >= 1.0:
         # 全丢弃避免除零；与 PyTorch 行为对齐，直接返回 0

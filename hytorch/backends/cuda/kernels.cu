@@ -33,8 +33,14 @@ template<int T> __global__ void gemm_blocked(const float* a, const float* b,
     c[(int64_t)r*n+col]=v;
 }
 
-template<int T> __global__ void gemm_shared(const float* a, const float* b,
-                                           float* c, int m, int n, int k) {
+template<int T,bool Batched=false> __global__ void gemm_shared(const float* a, const float* b,
+                                           float* c, int m, int n, int k,
+                                           int64_t stride_a=0, int64_t stride_b=0) {
+    if (Batched) {
+        a += blockIdx.z*stride_a;
+        b += blockIdx.z*stride_b;
+        c += (int64_t)blockIdx.z*m*n;
+    }
     __shared__ float sa[T][T], sb[T][T];
     int r=blockIdx.y*T+threadIdx.y, col=blockIdx.x*T+threadIdx.x;
     float v=0;
@@ -48,6 +54,18 @@ template<int T> __global__ void gemm_shared(const float* a, const float* b,
         __syncthreads();
     }
     if (r<m && col<n) c[(int64_t)r*n+col]=v;
+}
+
+API int hy_bmm(const float* a, const float* b, float* out, int batch, int m, int n, int k,
+               int64_t stride_a, int64_t stride_b, void* stream) {
+    for (int64_t start=0; start<batch; start+=65535) {
+        dim3 grid((n+15LL)/16,(m+15LL)/16,min(65535,batch-(int)start));
+        gemm_shared<16,true><<<grid,dim3(16,16),0,(cudaStream_t)stream>>>(
+            a+start*stride_a,b+start*stride_b,out+(int64_t)start*m*n,m,n,k,stride_a,stride_b);
+        cudaError_t status=cudaGetLastError();
+        if (status!=cudaSuccess) return (int)status;
+    }
+    return (int)cudaSuccess;
 }
 
 // A 64x64 output tile with sixteen FP32 accumulators per thread. Reuse each
@@ -359,8 +377,21 @@ API int hy_sgd_multi_ftz(const SgdTensor* tensors, int64_t count, float lr, void
     return launch_sgd_multi<true>(tensors,count,lr,stream);
 }
 
-// Optional activation gradient extension; existing kernels are unchanged.
+__device__ float block_sum(float v, float* buf) {
+    int lane=threadIdx.x;
+    buf[lane]=v;
+    __syncthreads();
+    for (int gap=blockDim.x/2; gap; gap/=2) {
+        if (lane<gap) buf[lane]+=buf[lane+gap];
+        __syncthreads();
+    }
+    float sum=buf[0];
+    __syncthreads();
+    return sum;
+}
+
 #include "relu_backward.cu"
+#include "batchnorm.cu"
 #include "training_kernels.cu"
 
 #include <algorithm>

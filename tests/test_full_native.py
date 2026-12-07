@@ -54,7 +54,7 @@ def test_activation_special(cp,op):
  xs=[]
  for native in [False,True]:
   x=hy.Variable(arr(cp,a));g=arr(cp,np.linspace(-1,1,len(a)))
-  with fn.profile() if native else __import__('contextlib').nullcontext():
+  with fn.profile() if native else rt.backend():
    y=op(x);y.grad=hy.Variable(g);y.backward();xs.append((host(cp,y.data),host(cp,x.grad.data)))
  for a,b in zip(*xs):np.testing.assert_allclose(a,b,atol=2e-7,rtol=2e-6,equal_nan=True)
 
@@ -116,7 +116,9 @@ def test_sgd_bits(cp,lr,layout):
 def test_safety_fallback_and_graph(cp):
  with fn.profile() as audit:
   with pytest.raises(fn.NativeUnsupported):F.exp(hy.Variable(cp.ones(3,cp.float64)))
-  with pytest.raises(fn.NativeUnsupported):F.bmm(hy.Variable(cp.ones((1,2,3),cp.float32)),cp.ones((1,3,2),cp.float32))
+  a=cp.arange(30,dtype=cp.float32).reshape(2,3,5)
+  b=cp.arange(40,dtype=cp.float32).reshape(2,5,4)
+  cp.testing.assert_array_equal(F.bmm(hy.Variable(a),b).data,a@b)
   with pytest.raises(fn.NativeUnsupported):F.tanh(hy.Variable(cp.ones(3,cp.float32))).backward(create_graph=True)
   x=arr(cp,[1,2]);
   with pytest.raises(ValueError):fn.elementwise(x,out=x)

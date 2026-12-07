@@ -269,9 +269,10 @@ class MatMul(Function):
 
     def forward(self, x, w):
         from hytorch.backends.cuda.runtime import selected, gemm, current_config
-        mode = selected("matmul", x) if self.native else None
+        training = current_config().get("training_kernels")
+        mode = selected("matmul", x, w) if self.native or training else None
         from hytorch.backends.cuda.runtime import _counts
-        if not self.native and current_config().get("training_kernels") and x.ndim == w.ndim == 2:
+        if not self.native and training and mode is not None:
             from hytorch.backends.cuda.runtime import backward_matmul
             _counts['path_matmul_shared_gradient'] += 1
             return backward_matmul(x, w)
@@ -335,7 +336,7 @@ def linear_simple(x, W, b=None):
 class Linear(Function):
     def forward(self, x, W, b):
         from hytorch.backends.cuda.runtime import selected, gemm, current_config
-        mode = selected("matmul", x)
+        mode = selected("matmul", x, W)
         from hytorch.backends.cuda.runtime import _counts
         _counts['path_linear_' + (mode or 'default')] += 1
         y = (x.dot(W) if mode is None else
@@ -391,11 +392,8 @@ class ReLU(Function):
     def backward(self, gy):
         x, = self.inputs
         from hytorch.backends.cuda import runtime as rt
-        if not hytorch.Config.enable_backprop and rt.selected("relu_backward", x.data) == "fused":
-            if (cuda.get_array_module(x.data) is not np and x.dtype == np.float32
-                    and gy.dtype == np.float32 and x.size):
-                return hytorch.Variable(rt.relu_backward(x.data, gy.data))
-            rt._counts["relu_backward_fallback_cpu_or_dtype"] += 1
+        if not hytorch.Config.enable_backprop and rt.selected("relu_backward", x.data, gy.data) == "fused":
+            return hytorch.Variable(rt.relu_backward(x.data, gy.data))
         mask = x.data > 0
         rt._counts['path_relu_backward_default'] += 1
         gx = gy * mask
@@ -487,11 +485,8 @@ def mean_square_error_simple(x0, x1):
 class MeanSquareError(Function):
     def forward(self, x0, x1):
         diff = x0 - x1
-        y = (diff**2).sum()/len(diff)
-        from hytorch.backends.cuda.runtime import current_config
-        if current_config().get("training_kernels"):
-            return y.astype(diff.dtype, copy=False)
-        return y
+        size = np.float32(len(diff)) if diff.dtype == np.float32 else len(diff)
+        return (diff**2).sum() / size
 
     def backward(self, gy):
         x0, x1 = self.inputs
@@ -602,9 +597,9 @@ def dropout(x, dropout_ratio=0.5):
 
     if hytorch.Config.train:
         from hytorch.backends.cuda import full_native as native
-        if native.active():
-            if dropout_ratio == 0:
-                return x
+        if dropout_ratio == 0:
+            return x
+        if native.active() or (native.rt.training_kernels_enabled() and cuda.get_array_module(x.data) is not np):
             native.fallback("Dropout", "only dropout_ratio=0 is declared native")
         xp = cuda.get_array_module(x)
         mask = xp.random.rand(*x.shape) > dropout_ratio
@@ -655,6 +650,8 @@ class BatchNorm(Function):
         else:
             inv_std = 1 / xp.sqrt(self.avg_var + self.eps)
             xc = (x - self.avg_mean) * inv_std
+            self.batch_training = False
+            self.inv_std = inv_std
         y = gamma * xc + beta
 
         if x_ndim == 4:
@@ -664,12 +661,19 @@ class BatchNorm(Function):
 
     def backward(self, gy):
         gy_ndim = gy.ndim
+        if getattr(self, "batch_training", True) is False:
+            x, gamma, _ = self.inputs
+            shape = (1, x.shape[1]) + (1,) * (x.ndim - 2)
+            axes = (0,) + tuple(range(2, x.ndim))
+            inv = self.inv_std.reshape(shape)
+            normalized = (x - self.avg_mean.reshape(shape)) * inv
+            return gy * gamma.reshape(shape) * inv, sum(gy * normalized, axes), sum(gy, axes)
         if gy_ndim == 4:
             N, C, H, W = gy.shape
             gy = gy.transpose(0, 2, 3, 1).reshape(-1, C)
 
         x, gamma, beta = self.inputs
-        batch_size = len(gy)
+        batch_size = gy.dtype.type(len(gy))
 
         if x.ndim == 4:
             N, C, H, W = x.shape

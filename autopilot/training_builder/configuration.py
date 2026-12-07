@@ -151,6 +151,8 @@ def _model_family(model, capabilities, classes):
         family = "cnn" if any(layer["type"] == "Conv2d" for layer in layers) else "mlp"
     elif model["name"] == "DonkeyNet":
         width, family = 1, "cnn"
+    elif model["name"] == "ResNet50":
+        width, family = model["params"].get("out_size", 1000), "cnn"
     elif model["name"] == "MLP":
         width = model["params"]["fc_output_sizes"][-1]
         family = "mlp"

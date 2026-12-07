@@ -9,13 +9,13 @@ from hytorch.backends.cuda import runtime as rt
 from test_col2im_cuda import cp
 
 def test_metadata_default_nested_exception():
- assert not rt.current_config().get('metadata_cache',False)
+ assert rt.current_config()['metadata_cache']
  with rt.backend(metadata_cache=True):
   assert rt.current_config()['metadata_cache']
   with pytest.raises(RuntimeError):
    with rt.backend(metadata_cache=False):raise RuntimeError('restore')
   assert rt.current_config()['metadata_cache']
- assert not rt.current_config().get('metadata_cache',False)
+ assert rt.current_config()['metadata_cache']
  with pytest.raises(ValueError):
   with rt.backend(metadata_cache=1):pass
 

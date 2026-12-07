@@ -1,9 +1,4 @@
-"""Opt-in, audited FP32 first-order computation. CuPy provides storage/views only.
-
-The strict contract covers HyTorch built-in Function dispatch and SGD, not arbitrary
-user code executing CuPy outside HyTorch. Unsupported Functions/hooks fail closed.
-Existing mixed configurations and their numerical behavior remain the default.
-"""
+"""Handwritten FP32 primitives and scoped auditing of built-in Functions and SGD."""
 import ctypes as ct
 from collections import Counter
 from contextlib import contextmanager, nullcontext
@@ -14,6 +9,8 @@ import numpy as np
 from . import runtime as rt
 
 _state = ContextVar('hytorch_full_native', default=None)
+_operator_options = {'MatMul':'matmul','Linear':'matmul','Conv2d':'conv','Deconv2d':'conv',
+                     'Conv2DGradW':'dweight','Pooling':'pool','Pooling2DGrad':'pool','Col2im':'col2im'}
 
 class NativeUnsupported(RuntimeError):
     pass
@@ -35,16 +32,20 @@ def record(op, backend='native', reason=''):
     state = _state.get()
     if state is not None:
         state['counts'][(op, backend, reason)] += 1
+    if backend=='native' and rt.training_kernels_enabled():
+        rt._counts['native_'+op]+=1
 
 def fallback(op, reason, backend='cupy'):
     record(op, backend, reason)
+    if backend=='cupy' and rt.training_kernels_enabled():
+        rt._counts['fallback_'+op]+=1
     state = _state.get()
     if state and state['strict']:
         raise NativeUnsupported(f'strict native: {op}: {reason}')
     return NotImplemented
 
 def eligible(op, *arrays):
-    if not active():
+    if not active() and not rt.training_kernels_enabled():
         return False
     from hytorch import cuda
     valid = [x for x in arrays if x is not None]
@@ -52,11 +53,13 @@ def eligible(op, *arrays):
         fallback(op, 'CPU input', 'numpy'); return False
     if any(x.dtype != np.float32 for x in valid):
         fallback(op, 'only FP32 is declared'); return False
+    if any(x.ndim>8 for x in valid):
+        fallback(op, 'rank exceeds native metadata'); return False
     return True
 
 @contextmanager
 def backward_context(create_graph):
-    if active() and create_graph:
+    if create_graph and (active() or rt.training_kernels_enabled()):
         fallback('backward', 'create_graph uses the existing differentiable backend')
         token = _state.set(None)
         try:
@@ -251,11 +254,15 @@ def sgd(p,g,lr):
     if p.size:_call('hy_sgd_tensor',p.data.ptr,g.data.ptr,ct.byref(m),float(lr))
 
 def dispatch(f,xs):
-    if not active():return NotImplemented
+    if not (active() or rt.training_kernels_enabled()):return NotImplemented
     name=type(f).__name__
-    if not eligible(name,*xs):return NotImplemented
+    hard_labels=type(f).__module__=='hytorch.functions' and name=='SoftmaxCrossEntropy'
+    if not eligible(name,*(xs[:1] if hard_labels else xs)):return NotImplemented
     if type(f).__module__ not in ('hytorch.core','hytorch.functions','hytorch.functions_conv'):
         return fallback(name,'custom Function not declared native')
+    option=_operator_options.get(name)
+    if option and rt.training_kernels_enabled() and rt._config.get()[option]=='cupy':
+        return fallback(name,'CuPy selected for '+option)
     x=xs[0]
     if name in ('Add','Sub','Mul','Div'):
         f.x0_shape,f.x1_shape=x.shape,xs[1].shape
@@ -269,13 +276,57 @@ def dispatch(f,xs):
         f.x_shape=x.shape;y=cp.broadcast_to(x,f.shape)
     elif name in ('Sum','SumTo'):
         f.x_shape=x.shape;y=reduce(x,f.axis,f.keepdims) if name=='Sum' else sum_to(x,f.shape)
+    elif name in ('MatMul','Linear') and rt.training_kernels_enabled():
+        if rt.selected("matmul",x,xs[1]) is None:
+            return fallback(name,'unsupported matrix shape')
+        y=f.forward(*xs)
+    elif name=='BatchMatMul':
+        if (not x.size or x.ndim!=3 or xs[1].ndim!=3 or not xs[1].size or
+                x.shape[0]!=xs[1].shape[0] or x.shape[1]>65535*16 or
+                not hasattr(rt.load_library(),'hy_bmm')):
+            return fallback(name,'unsupported batched GEMM')
+        y=rt.batch_gemm(x,xs[1])
     elif name in ('MatMul','Linear'):
         y=gemm(x,xs[1])
         if name=='Linear' and xs[2] is not None:y=elementwise(y,xs[2],op=1)
+    elif name in ('Conv2d','Conv2DGradW','Deconv2d') and rt.training_kernels_enabled() and x.size:
+        y=f.forward(*xs)
     elif name=='Conv2d':y=conv(x,xs[1],xs[2],f.stride,f.pad)
     elif name=='Conv2DGradW':y=dweight(x,xs[1],f.kernel_size,f.stride,f.pad)
     elif name=='Deconv2d':y=deconv(x,xs[1],xs[2],f.stride,f.pad,f.outsize)
-    elif name=='Pooling':y,f.indexes=rt.max_pool2d(x,f.kernel_size,f.stride,f.pad)
+    elif name=='Pooling':
+        y,f.indexes=rt.max_pool2d(x,f.kernel_size,f.stride,f.pad)
+        rt._counts['path_pool_native']+=1
+    elif name=='BatchNorm':
+        from hytorch import Config
+        import cupy as cp
+        if (not x.size or x.ndim not in (2,4) or not hasattr(rt.load_library(),'hy_batchnorm')
+                or any(v.shape!=(x.shape[1],) for v in xs[1:])
+                or any(not isinstance(v,cp.ndarray) or v.shape!=(x.shape[1],) or v.dtype!=np.float32 or not v.flags.c_contiguous
+                       or v.device.id!=x.device.id for v in (f.avg_mean,f.avg_var))):
+            return fallback(name,'native BatchNorm unavailable')
+        n,c=x.shape[:2]; spatial=x.size//(n*c)
+        f.batch_training=Config.train
+        f.batch_mean=cp.empty(c,cp.float32) if Config.train else f.avg_mean
+        f.inv_std=cp.empty(c,cp.float32) if Config.train else None
+        x,gamma,beta=rt._arrays(*xs)
+        y=cp.empty_like(x)
+        rt._call('hy_batchnorm',x.data.ptr,gamma.data.ptr,beta.data.ptr,f.avg_mean.data.ptr,
+                 f.avg_var.data.ptr,f.batch_mean.data.ptr,rt._ptr(f.inv_std),y.data.ptr,
+                 n,c,spatial,f.decay,f.eps,int(Config.train))
+        if not Config.train and Config.enable_backprop:
+            f.inv_std=elementwise(elementwise(f.avg_var,op=1,scalar=f.eps),op=6,scalar=-0.5)
+        rt._counts['batchnorm_native']+=1
+    elif name=='AveragePooling':
+        from hytorch.utils import pair
+        kh,kw=pair(f.kernel_size)
+        f.input_shape=x.shape
+        if (kh,kw)==x.shape[2:] and pair(f.pad)==(0,0):
+            total=reduce(x,(2,3),True)
+        else:
+            total=reduce(im2col(x,f.kernel_size,f.stride,f.pad,False),(2,3))
+        y=elementwise(total,op=4,scalar=kh*kw)
+        rt._counts['average_pool_native']+=1
     elif name=='Pooling2DGrad':y=pool_backward(x,f.indexes,f.input_shape,f.kernel_size,f.stride,f.pad)
     elif name=='Im2col':
         f.input_shape=x.shape;y=im2col(x,f.kernel_size,f.stride,f.pad,f.to_matrix)
@@ -287,6 +338,17 @@ def dispatch(f,xs):
             oh=(h+2*ph-kh)//sh+1;ow=(w+2*pw-kw)//sw+1
             col=reshape(x,(n,oh,ow,c,kh,kw)).transpose(0,3,4,5,1,2)
         y=rt.col2im(col,f.input_shape,f.stride,f.pad)
+    elif hard_labels:
+        import cupy as cp
+        t=xs[1]
+        if (not isinstance(t,cp.ndarray) or t.dtype not in (np.int32,np.int64) or x.ndim!=2
+                or not x.size or t.size!=x.shape[0] or t.device.id!=x.device.id
+                or not hasattr(rt.load_library(),'hy_cross_entropy')):
+            return fallback(name,'native cross entropy requires FP32 logits and integer class indices')
+        n,classes=x.shape
+        x=pack(x);t=cp.ascontiguousarray(t);rows=cp.empty(n,cp.float32);f.slope=cp.empty_like(x)
+        rt._call('hy_cross_entropy',x.data.ptr,t.data.ptr,rows.data.ptr,f.slope.data.ptr,n,classes,int(t.dtype==np.int64))
+        y=elementwise(reduce(rows),op=4,scalar=n)
     elif name=='MeanSquareError':
         diff=elementwise(x,xs[1],op=2);n=len(diff)  # preserves scalar TypeError
         square=elementwise(diff,diff,op=3)
@@ -296,13 +358,35 @@ def dispatch(f,xs):
 
 def backward(f,gys):
     from hytorch import Variable,Config
-    if not active() or Config.enable_backprop:return NotImplemented
+    if not (active() or rt.training_kernels_enabled()) or Config.enable_backprop:return NotImplemented
     name=type(f).__name__
-    if name not in ('ReLU','Tanh','MeanSquareError'):return NotImplemented
+    if name not in ('ReLU','Tanh','MeanSquareError','BatchNorm','AveragePooling','SoftmaxCrossEntropy'):return NotImplemented
     gy=gys[0].data
+    if name=='SoftmaxCrossEntropy':
+        if not hasattr(f,'slope') or not eligible(name+'.backward',gy):return NotImplemented
+        record(name+'.backward')
+        return Variable(elementwise(f.slope,elementwise(gy,op=4,scalar=len(f.slope)),op=3))
     arrays=[v.data for v in f.inputs]+[gy]
     if not eligible(name+'.backward',*arrays):return NotImplemented
-    if name=='ReLU':
+    if name=='ReLU' and rt.training_kernels_enabled() and rt._config.get()['relu_backward']=='original':
+        return fallback(name+'.backward','original ReLU gradient selected')
+    if name=='BatchNorm':
+        import cupy as cp
+        if not getattr(f,'batch_training',False):return NotImplemented
+        x,gamma,_=arrays[:3];n,c=x.shape[:2]
+        x,gamma,gy=rt._arrays(x,gamma,gy)
+        gx=cp.empty_like(x);dg=cp.empty_like(gamma);db=cp.empty_like(gamma)
+        rt._call('hy_batchnorm_backward',x.data.ptr,gamma.data.ptr,gy.data.ptr,f.batch_mean.data.ptr,
+                 f.inv_std.data.ptr,gx.data.ptr,dg.data.ptr,db.data.ptr,n,c,x.size//(n*c))
+        rt._counts['batchnorm_backward_native']+=1
+        result=tuple(Variable(v) for v in (gx,dg,db))
+    elif name=='AveragePooling':
+        from hytorch.utils import pair
+        import cupy as cp
+        kh,kw=pair(f.kernel_size)
+        if (kh,kw)!=f.input_shape[2:] or pair(f.pad)!=(0,0):return NotImplemented
+        result=Variable(pack(cp.broadcast_to(elementwise(gy,op=4,scalar=kh*kw),f.input_shape)))
+    elif name=='ReLU':
         x=f.inputs[0].data
         # Full profile matches CuPy FTZ for subnormal comparisons/multiplication.
         # The original rt.relu_backward fusion remains unchanged for mixed mode.

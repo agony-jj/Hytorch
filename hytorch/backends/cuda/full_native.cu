@@ -1,4 +1,35 @@
-// Experimental FP32 first-order primitives. Existing GEMM/Col2im are unchanged.
+// FP32 first-order primitives.
+template<class Index>
+__global__ void cross_entropy_rows(const float* x,const Index* target,float* loss,float* slope,int classes) {
+    __shared__ float values[256];
+    int row=blockIdx.x;
+    const float* logits=x+(int64_t)row*classes;
+    float peak=-INFINITY;
+    for (int c=threadIdx.x;c<classes;c+=256) peak=fmaxf(peak,logits[c]);
+    values[threadIdx.x]=peak;
+    __syncthreads();
+    for (int gap=128;gap;gap/=2) {
+        if (threadIdx.x<gap) values[threadIdx.x]=fmaxf(values[threadIdx.x],values[threadIdx.x+gap]);
+        __syncthreads();
+    }
+    peak=values[0];
+    __syncthreads();
+    float sum=0.f;
+    for (int c=threadIdx.x;c<classes;c+=256) sum+=expf(logits[c]-peak);
+    sum=block_sum(sum,values);
+    int label=(int)(target[row]%classes);
+    if (label<0) label+=classes;
+    if (threadIdx.x==0) loss[row]=(peak-logits[label])+logf(sum);
+    for (int c=threadIdx.x;c<classes;c+=256)
+        slope[(int64_t)row*classes+c]=expf(logits[c]-peak)/sum-(c==label);
+}
+
+API int hy_cross_entropy(const float* x,const void* labels,float* rows,float* slope,
+                         int n,int classes,int wide,void* stream) {
+    if (wide) cross_entropy_rows<<<n,256,0,(cudaStream_t)stream>>>(x,(const int64_t*)labels,rows,slope,classes);
+    else cross_entropy_rows<<<n,256,0,(cudaStream_t)stream>>>(x,(const int*)labels,rows,slope,classes);
+    return (int)cudaGetLastError();
+}
 #include <stddef.h>
 struct HyTensorMeta {
     int64_t size, shape[8], a_stride[8], b_stride[8];
