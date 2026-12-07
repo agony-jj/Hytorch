@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "protocol": "Socket.IO 4 / Engine.IO 3",
+  "model": "Paddle reference CPU",
+  "images": [
+    {
+      "frame": 7532,
+      "steering": -0.027954531833529472,
+      "throttle": 0.9992185441499681,
+      "latency_ms": 2183.513627000025
+    },
+    {
+      "frame": 7533,
+      "steering": -0.0034216921776533127,
+      "throttle": 0.9999882920226414,
+      "latency_ms": 88.12714700002289
+    },
+    {
+      "frame": 7534,
+      "steering": -0.015041565522551537,
+      "throttle": 0.9997737513066308,
+      "latency_ms": 69.87868600003821
+    }
+  ]
+}

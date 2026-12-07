@@ -35,3 +35,5 @@ RTX 4070 Laptop GPU，WSL2，batch 32，FP32，SGD 0.0001，seed 42。三组训�
 DonkeyNet 历史完整三方表见 [PDF](../archive/udacity-three-frameworks.pdf)，Monitor 和 NumPy/CuPy/CUDA C 多规模对照见 [PDF](../archive/monitor-optimization.pdf)。早期 29.70 倍包含预解码流水线，后续三方组使用公共数据入口。各阶段模型、裁剪、batch 与划分不同，结果按各自协议读取。
 
 使用命令见 [CUDA 使用说明](../../cuda_usage.md)。本目录提供原始逐轮 JSONL、计时、分发、测试集逐图预测与可移植配置，最终约 94 MB 模型保存在本机运行目录。数据集与二进制编译库需要在目标环境准备。
+
+最终权重也已作为 [GitHub Release 资产](https://github.com/i025/Hytorch-udacity-cuda/releases/tag/rtx4070-udacity-resnet50-20261208) 发布，可用于独立回放与模拟器服务。

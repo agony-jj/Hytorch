@@ -10,6 +10,7 @@ GPU FP32 默认使用手写 CUDA C，编译后直接调用普通框架 API 即�
 
 - [手写 CUDA 使用、编译与 ResNet-50 完整复现](docs/cuda_usage.md)
 - [本次与历史实验报告、PDF 和原始记录](docs/reports/README.md)
+- [三十轮 ResNet-50 最终权重下载](https://github.com/i025/Hytorch-udacity-cuda/releases/tag/rtx4070-udacity-resnet50-20261208)
 - [Udacity Unity 模拟器接入说明](docs/simulator.md)
 
 ## 目录与协作入口

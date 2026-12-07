@@ -29,3 +29,11 @@ python -m donkeycar_hy.drive_simulator --architecture donkey --weights runs/donk
 ## 验证范围
 
 保存权重后先运行独立测试集回放，再使用 telemetry 图像检查请求、推理和 steer 返回。离线 MSE 描述固定数据上的转向回归误差。模拟器中的完整连续绕行还取决于轨迹偏移、纠偏样本和闭环稳定性，需要在运行记录中注明实测情况。
+
+2026-12-08 在本机 Windows / WSL2 完成安装。Unity 5.4.2f2 程序启动并加载脚本程序集，Direct3D 11 识别到 RTX 4070，Windows localhost 访问模型服务返回 HTTP 200。三张真实测试图通过 telemetry 请求得到 steer 返回，与三十轮保存的离线预测最大绝对差为 0，单次请求约 154–203 ms。原始 [协议记录](reports/resnet50-udacity/simulator-protocol-check.json) 随结果提供。该验证覆盖服务加载和请求响应，连续完整绕行仍待实测。
+
+本机入口位于 `%USERPROFILE%\Documents\Codex\UdacitySimulator`。依次打开 Start-HyTorch.cmd 和 Start-Simulator.cmd。如出现分辨率窗口，先选择窗口模式并点击 Play，再进入 Autonomous Mode 和第一条赛道。
+
+同时安装了独立 CPU Paddle 2.6.2 参考环境，Start-Paddle-Reference.cmd 载入原仓库 model_paddle_test1.pdparams。该服务也已通过三张真实图片的请求响应验证。为适配 Python 3.10 / Paddle 2.6.2，本机 drive_local.py 在推理前将 NumPy 输入转为 Tensor，并将服务绑定到 localhost。切换模型时先在原服务窗口按 Ctrl+C，两种服务共用 4567 端口。
+
+本次训练最终权重可从 [GitHub Release](https://github.com/i025/Hytorch-udacity-cuda/releases/tag/rtx4070-udacity-resnet50-20261208) 下载。默认桌面入口采用本次 HyTorch ResNet-50，参考入口单独标记为 Paddle。
