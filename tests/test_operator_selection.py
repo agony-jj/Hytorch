@@ -7,9 +7,10 @@ from hytorch.backends.cuda.runtime import current_config,backend,dispatch_stats
 
 
 def context():
-    return dict(hardware='test-gpu',framework_version='test',operator_version='abi1-test',
-        model_structure=['Linear','ReLU'],input_spec=[4,8],batch_size=4,precision='float32',
-        optimizer='Adam',worker_count=1,current_config=current_config())
+    with backend():
+        return dict(hardware='test-gpu',framework_version='test',operator_version='abi1-test',
+            model_structure=['Linear','ReLU'],input_spec=[4,8],batch_size=4,precision='float32',
+            optimizer='Adam',worker_count=1,current_config=current_config())
 
 
 def evidence():
@@ -28,7 +29,7 @@ def test_filter_and_cold_start(tmp_path):
     assert record['context']==c
     assert OperatorMemory(m.path).selection(record['selection_id'])==record
     e['symbols']=[]
-    assert filter_candidates(c['current_config'],e)[0]==[]
+    assert not filter_candidates(c['current_config'],e)[0]
 
 
 def test_feedback_idempotence_and_preference(tmp_path):

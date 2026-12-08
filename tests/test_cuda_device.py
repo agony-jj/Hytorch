@@ -24,6 +24,24 @@ def cp():
     return cupy
 
 
+def test_default_gpu_operators_and_explicit_cupy(cp):
+    x = cp.arange(12, dtype=cp.float32).reshape(3, 4)
+    w = cp.arange(20, dtype=cp.float32).reshape(4, 5)
+    dispatch_stats(reset=True)
+    a, b = Variable(x), Variable(w)
+    y = F.matmul(a, b)
+    y.sum().backward()
+    cp.testing.assert_allclose(y.data, x @ w)
+    cp.testing.assert_allclose(a.grad.data, cp.ones_like(y.data) @ w.T)
+    assert dispatch_stats()["backward_gemm_shared"] == 2
+    with backend():
+        cp.testing.assert_allclose(F.matmul(x, w).data, y.data)
+    assert dispatch_stats()["path_matmul_default_forward"] == 1
+    mixed = w.astype(cp.float64)
+    cp.testing.assert_allclose(F.matmul(x, mixed).data, x @ mixed)
+    assert dispatch_stats()["matmul_fallback_cpu_or_dtype"] == 1
+
+
 def test_donkey_graph_updates_and_gradients(cp):
     from donkeycar_hy.model import DonkeyNet
     from hytorch import no_grad
@@ -171,6 +189,86 @@ def test_pool_nan_propagates_first_index(cp):
     y,indexes=max_pool2d(a,2,2)
     assert np.isnan(cp.asnumpy(y)).all()
     assert int(indexes.item())==1
+
+
+def test_default_conv_exceeding_gemm_row_grid(cp):
+    import hytorch.functions_conv as FC
+    x = cp.ones((1, 1, 1024, 1024), dtype=cp.float32)
+    w = cp.full((1, 1, 1, 1), 2, dtype=cp.float32)
+    dispatch_stats(reset=True)
+    with backend(conv="im2col"):
+        y = FC.conv2d(Variable(x), Variable(w))
+    assert bool(cp.all(y.data == 2))
+    assert dispatch_stats().get("conv_direct") == 1
+
+
+@pytest.mark.parametrize("shape,filters,kernel,stride,pad,paths",[
+    ((2,4,25,29),7,(3,2),(1,1),(1,1),("conv_few_channels","input_columns_batched","dweight_images")),
+    ((3,9,21,38),17,(3,5),(1,2),(1,2),("conv_strip","input_columns","dweight_images")),
+    ((3,33,12,17),65,(3,3),(2,2),(1,1),("conv_im2col","input_columns_batched","col2im_dense")),
+])
+def test_dense_convolution_dispatch(cp,shape,filters,kernel,stride,pad,paths):
+    rng=np.random.default_rng(61)
+    x0,w0,b0=(cp.asarray(rng.normal(0,.1,s).astype('f'))
+              for s in (shape,(filters,shape[1],*kernel),(filters,)))
+    with backend():
+        upstream=conv2d(x0,w0,b0,stride,pad).shape
+    gy=cp.asarray(rng.normal(0,.1,upstream).astype('f'))
+    values=[]
+    dispatch_stats(reset=True)
+    from contextlib import nullcontext
+    for scope in (backend(),nullcontext()):
+        with scope:
+            x,w,b=Variable(x0),Variable(w0),Variable(b0)
+            y=conv2d(x,w,b,stride,pad);y.grad=Variable(gy);y.backward()
+            values.append((y.data,x.grad.data,w.grad.data,b.grad.data))
+    for actual,ref in zip(values[1],values[0]):
+        cp.testing.assert_allclose(actual,ref,atol=2e-5,rtol=2e-4)
+    counts=dispatch_stats()
+    assert counts["dweight_packed"] == 1
+    assert all(counts[k]>0 for k in paths)
+
+
+def test_classification_graph_replays_with_new_labels(cp):
+    from hytorch.backends.cuda.runtime import handwritten_backend
+    from autopilot.training_builder.loaders.outputs import ConfiguredTrainer
+    from hytorch import models, no_grad
+    from hytorch.optimizers import SGD
+    with cp.cuda.Stream(non_blocking=True):
+        x=cp.arange(20,dtype=cp.float32).reshape(4,5)/20
+        labels=cp.arange(4,dtype=cp.int64)%3
+        outputs=[]
+        dispatch_stats(reset=True)
+        for mode in ('cupy','eager','graph'):
+            model=models.MLP((3,));model.to_gpu()
+            with no_grad():model(x)
+            layer=model.layers[0]
+            layer.W.data.fill(.02);layer.b.data.fill(0)
+            trainer=ConfiguredTrainer(model,SGD(.01,backend='native').setup(model),F.softmax_cross_entropy)
+            trainer.handwritten=mode=='graph';trainer.graphs={}
+            with backend() if mode=='cupy' else handwritten_backend():
+                for i in range(4):
+                    _,loss=trainer.training_step(x,(labels+i)%3)
+            outputs.append((cp.asnumpy(loss.data),cp.asnumpy(layer.W.data)))
+        for values in outputs[1:]:
+            for actual,ref in zip(values,outputs[0]):
+                np.testing.assert_allclose(actual,ref,rtol=1e-6,atol=1e-7)
+        assert dispatch_stats()['graph_replays']==3
+
+
+def test_eval_batch_norm_uses_frozen_statistics_for_gradients(cp):
+    from hytorch import test_mode
+    x=Variable(cp.arange(48,dtype=cp.float32).reshape(2,3,2,4)/32)
+    gamma=cp.asarray([.5,1,2],dtype=cp.float32)
+    mean=cp.asarray([.2,.4,.6],dtype=cp.float32)
+    var=cp.asarray([.4,.9,1.6],dtype=cp.float32)
+    with test_mode():
+        y=F.batch_norm(x,gamma,cp.zeros_like(gamma),mean,var)
+        (y*y).sum().backward(create_graph=True)
+    factor=(gamma/cp.sqrt(var+2e-5)).reshape(1,3,1,1)
+    cp.testing.assert_allclose(x.grad.data,2*y.data*factor,rtol=2e-6,atol=1e-6)
+    grad=x.grad;x.cleargrad();grad.sum().backward()
+    cp.testing.assert_allclose(x.grad.data,cp.broadcast_to(2*factor**2,x.shape),rtol=2e-6,atol=1e-6)
 
 
 def test_framework_linear_forward_native_backward_original(cp):

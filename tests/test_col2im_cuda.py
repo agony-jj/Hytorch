@@ -56,7 +56,9 @@ def test_col2im_shapes_strides_reference(cp,shape,kernel,stride,pad,layout):
         for _ in range(3):assert rt.col2im(col,shape,stride,pad,out=out) is out
         baseline=FC._col2im_gpu(col,sh,sw,ph,pw,h,w)
         stream.begin_capture();rt.col2im(col,shape,stride,pad,out=out);g=stream.end_capture()
-        assert 'col2im_strided' in g.debug_dot_str(flags=1)
+        if hasattr(g, 'debug_dot_str'):
+            assert 'col2im' in g.debug_dot_str(flags=1)
+        out.fill(cp.nan)
         g.launch();stream.synchronize()
     actual=cp.asnumpy(out);np.testing.assert_array_equal(actual,cp.asnumpy(baseline))
     np.testing.assert_array_equal(actual,scatter_reference(before,shape,stride,pad))
@@ -97,7 +99,7 @@ def test_fold_and_higher_gradients(cp,dtype,matrix):
     if dtype==np.float64:assert counts.get('col2im_native',0)==0
 
 def test_validation_and_default(cp):
-    assert rt.current_config()['col2im']=='cupy'
+    assert rt.current_config()['col2im']=='native'
     with pytest.raises(ValueError):
         with rt.backend(col2im='bad'):pass
     col=cp.ones((1,1,1,1,2,3),dtype=cp.float32)

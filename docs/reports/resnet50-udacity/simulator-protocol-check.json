@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "protocol": "Socket.IO 4 / Engine.IO 3",
+  "model": "HyTorch ResNet-50 handwritten CUDA",
+  "images": [
+    {
+      "frame": 7532,
+      "expected": 0.032205477356910706,
+      "steering": 0.032205477356910706,
+      "throttle": 0.9989628072282135,
+      "latency_ms": 203.42277799997532
+    },
+    {
+      "frame": 7533,
+      "expected": -0.0015427474863827229,
+      "steering": -0.0015427474863827229,
+      "throttle": 0.9999976199301932,
+      "latency_ms": 157.69278199999803
+    },
+    {
+      "frame": 7534,
+      "expected": 0.037762243300676346,
+      "steering": 0.037762243300676346,
+      "throttle": 0.9985740129809005,
+      "latency_ms": 154.43418600000314
+    }
+  ],
+  "max_prediction_difference": 0.0
+}

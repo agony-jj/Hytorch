@@ -201,8 +201,10 @@ class ResNet101(ResNet):
 
 
 class ResNet50(ResNet):
-    def __init__(self, pretrained=False):
+    def __init__(self, pretrained=False, out_size=1000):
         super().__init__(50, pretrained)
+        if out_size != 1000:
+            self.fc6 = L.Linear(out_size)
 
 
 def _global_average_pooling_2d(x):

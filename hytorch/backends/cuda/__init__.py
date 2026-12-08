@@ -5,7 +5,7 @@ __all__ = ["backend", "current_config", "dispatch_stats"]
 
 
 def native_profile(strict=True):
-    """Experimental full FP32 first-order math; current mixed defaults stay intact.
+    """Audit first-order GPU FP32 math and optionally require native coverage.
 
     Returns a context manager yielding (operator, backend, reason) call counters.
     In strict mode unsupported Functions, dtypes, hooks and create_graph raise.

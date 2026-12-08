@@ -79,7 +79,7 @@ class ConfiguredTrainer(Trainer):
 
     def _eager_step(self, x, t):
         from hytorch import Variable, cuda
-        if self.handwritten:
+        if not isinstance(x, Variable):
             x = Variable(x, requires_grad=False)
         if not self.sample_step:
             return super().training_step(x, t)
@@ -99,14 +99,40 @@ class ConfiguredTrainer(Trainer):
         if not self.handwritten:
             return self._eager_step(x, t)
         from hytorch.backends.cuda.graph import CapturedStep
+        from hytorch.backends.cuda import full_native, runtime
 
-        key = (x.shape, t.shape, self.optimizer.lr)
+        key = (x.shape, t.shape, x.dtype, t.dtype, self.optimizer.lr)
         if key not in self.graphs:
-            # First real update initializes lazy weights and warms CuPy kernels.
-            self.graphs[key] = None
-            return self._eager_step(x, t)
+            # Keep only one shape so param.grad always belongs to the last step.
+            self.graphs.clear()
+            with full_native.profile(strict=False) as calls:
+                result = self._eager_step(x, t)
+            reasons = [f"{op}: {reason}" for op,backend,reason in calls if backend != 'native']
+            if reasons:
+                self.handwritten = False
+                if self.recorder:
+                    self.recorder.log('cuda_graph_fallback', reasons=reasons)
+            else:
+                self.graphs[key] = None
+            return result
         if self.graphs[key] is None:
-            self.graphs[key] = CapturedStep(self._eager_step, x, t)
+            from hytorch import cuda
+            cuda.cp.get_default_memory_pool().free_all_blocks()
+            try:
+                with full_native.profile() as calls:
+                    self.graphs[key] = CapturedStep(self._eager_step, x, t)
+            except (full_native.NativeUnsupported, cuda.cp.cuda.runtime.CUDARuntimeError) as exc:
+                if isinstance(exc,cuda.cp.cuda.runtime.CUDARuntimeError) and exc.status not in (900,901):
+                    raise
+                self.handwritten = False
+                if self.recorder:
+                    self.recorder.log('cuda_graph_fallback', reasons=[str(exc)])
+                return self._eager_step(x,t)
+            runtime._counts["graph_captures"] += 1
+            if self.recorder:
+                self.recorder.log('cuda_graph_capture', input_shape=x.shape, target_shape=t.shape,
+                                  operators={op:n for (op,backend,_),n in calls.items() if backend=='native'})
+        runtime._counts["graph_replays"] += 1
         return self.graphs[key](x, t)
 
     def evaluate(self, loader, prefix=None):

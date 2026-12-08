@@ -1,7 +1,6 @@
 """Prepare center frames and the guarded steering split from the Udacity archive."""
 import argparse
 import csv
-import hashlib
 import io
 import json
 from pathlib import Path
@@ -14,10 +13,6 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("data/udacity"))
     parser.add_argument("--full", action="store_true", help="Prepare the complete 30-epoch DonkeyNet benchmark")
     args = parser.parse_args()
-    if not args.full:
-        digest = hashlib.sha256(args.archive.read_bytes()).hexdigest()
-        if digest != "7ca6aba7f72df475de32959b3b7a5a825b345c94307e715639dc2a13eb61dd0c":
-            raise ValueError("Unexpected archive SHA-256")
     images = args.output / ("donkey_center_full" if args.full else "donkey_center")
     if images.exists() and any(images.iterdir()):
         raise ValueError("Image output directory must be empty")

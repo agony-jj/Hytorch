@@ -1,17 +1,15 @@
-# Experimental full Native FP32 profile
+# Native FP32 dispatch and auditing
 
-The existing mixed backend remains the default. This profile replaces mathematical
-execution of the audited built-in Functions and SGD; it preserves their autograd
-Function/Variable objects. CuPy continues to own arrays, allocations, views and streams.
+Supported FP32 GPU operators use handwritten kernels by default. The profile records
+which built-in Functions and SGD operations execute and can require native coverage.
+CuPy owns arrays, allocations, views and streams.
 
 ```python
-from hytorch.backends.cuda import backend, native_profile
+from hytorch.backends.cuda import native_profile
 from hytorch import using_config
 
 # Initialize/load model weights and transfer them to the device first.
-with backend(matmul="shared", conv="im2col", pool="native", col2im="native",
-             dweight="packed", metadata_cache=True, relu_backward="fused"), \
-     using_config("compact_function", True), native_profile(strict=True) as calls:
+with using_config("compact_function", True), native_profile(strict=True) as calls:
     prediction = model(x)
     loss = mean_square_error(prediction, target)
     model.cleargrads()
@@ -20,8 +18,8 @@ with backend(matmul="shared", conv="im2col", pool="native", col2im="native",
 print(calls)  # (operator, backend, fallback_reason) -> calls
 ```
 
-Declared training configuration: GPU FP32 DonkeyNet/TinyNet, one device/current
-stream, first-order backward, dropout=0, ordinary SGD. Shared/register GEMM and
+Verified configurations include DonkeyNet and ResNet-50 steering regression and
+MLP classification on one GPU with first-order backward, zero dropout and SGD. Shared/register GEMM and
 the 128-output-CTA dispatch are unchanged. Transposed/noncontiguous operands are
 packed by Native CUDA before the existing contiguous GEMM. Shapes/strides use
 signed 64-bit metadata; the generic primitive rank limit is 8. Existing GEMM and
@@ -36,7 +34,8 @@ TypeError; empty MSE forward is NaN. Empty sums/GEMMs produce zero appropriately
 `strict=False` records fallback reasons and retains CPU/FP64/higher-order paths.
 `create_graph=True` uses the existing differentiable backend for the whole backward;
 strict mode rejects it. Python scalar expressions that create non-FP32 tensor
-operands are not silently narrowed. BMM, indexing/scatter gradients, BatchNorm,
+operands keep their dtype. Batched GEMM, NC/NCHW BatchNorm, average pooling and
+integer-label softmax cross entropy have native implementations. Indexing/scatter gradients,
 nonzero dropout, other optimizers and custom Functions/hooks are not declared
 Native. FreezeParam is supported; other SGD hooks/subclasses retain their original
 behavior in nonstrict mode and are rejected in strict mode.

@@ -4,6 +4,15 @@
 
 当前已接通真实单卡链路：Master → Scheduler → Benchmark → Training Builder（配置生成与组件构建）→ Training Runner → Reporter。训练过程中可启用 GPU Monitor、算子选择、效果评估及 Memory 记录。旧 mock 入口保留用于回归。PS 当前仅支持单进程配置，不执行多卡或多服务器训练。
 
+## RTX 4070 手写 CUDA 交付
+
+GPU FP32 默认使用手写 CUDA C，编译后直接调用普通框架 API 即可。普通稠密卷积按通道、核尺寸、步幅和填充自动选择实现。TrainingRunner 为满足条件的普通 SGD 自动捕获完整训练步。CuPy 负责数组、内存和流，显式 CuPy 对照及覆盖范围见使用说明。
+
+- [手写 CUDA 使用、编译与 ResNet-50 完整复现](docs/cuda_usage.md)
+- [本次与历史实验报告、PDF 和原始记录](docs/reports/README.md)
+- [三十轮 ResNet-50 最终权重下载](https://github.com/i025/Hytorch-udacity-cuda/releases/tag/rtx4070-udacity-resnet50-20261208)
+- [Udacity Unity 模拟器接入说明](docs/simulator.md)
+
 ## 目录与协作入口
 
 | 目录 | 内容 |
@@ -87,6 +96,18 @@ Test-Path data/udacity/benchmark_split.json
 默认小样本模式读取本地原始压缩包，校验已有的 SHA-256 记录后生成 64 张训练、16 张验证和 16 张测试图片，用于链路验收。已有数据时不必重复准备，脚本要求图片输出目录为空。
 
 完整 Udacity 数据的单卡训练可直接从 Training Builder 的命令行启动。FP32 DonkeyNet 使用零 dropout、SGD 和手写 CUDA C 训练步，支持显式选择 CuPy 对照。构建、复测和 RTX 4070 的记录见 [Udacity CUDA 训练](docs/udacity_cuda_training.md)。
+
+先运行 `python scripts/build_cuda.py` 构建本机 CUDA 库。所有模型的 GPU FP32 运算默认按算子和张量形状分发到手写实现，涵盖二维和批量矩阵乘法、卷积及反传、BatchNorm、池化、常用逐元素运算与归约、MSE、整数标签交叉熵和普通 SGD。CuPy 提供数组、内存和流，缺少手写实现的算子沿用框架的原有路径。
+
+使用普通 SGD 且无更新钩子时，训练器先执行一次真实更新，检查该步的算子，然后对可捕获的固定形状训练步建立 CUDA Graph。输入、标签和学习率决定能否复用该图。含随机 dropout 等尚未支持捕获的训练步继续 eager 执行。查看 `metrics.jsonl` 中的 `steering_dispatch`，其中 `graph_captures` 和 `graph_replays` 分别是实际捕获和重放次数。算子分发计数只在 Python 分发或构图时增加。跳过捕获的原因记录在 `cuda_graph_fallback`。
+
+```bash
+python -m autopilot.training_builder.train --config contracts/training_builder/examples/udacity_resnet50.json --run-dir runs/resnet-cuda
+python -m autopilot.training_builder.train --config contracts/training_builder/examples/udacity_resnet50.json --cuda-graph off --run-dir runs/resnet-eager
+python -m autopilot.training_builder.train --config contracts/training_builder/examples/udacity_resnet50.json --cuda-backend cupy --run-dir runs/resnet-cupy
+```
+
+在框架的 Python API 中，`with hytorch.backends.cuda.runtime.backend():` 可为一个对照范围选择 CuPy。CPU 张量沿用 NumPy 路径。
 
 ## 4. 启动前提供 API Key
 

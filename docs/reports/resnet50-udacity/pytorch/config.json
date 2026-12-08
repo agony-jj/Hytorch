@@ -1,0 +1,85 @@
+{
+  "dataset": {
+    "source": {
+      "type": "UdacityCenterFrames",
+      "params": {
+        "data_dir": "data/udacity/donkey_center_full"
+      }
+    },
+    "split": {
+      "type": "driving_segment_manifest",
+      "path": "data/udacity/full_split.json"
+    }
+  },
+  "transforms": {
+    "train": [],
+    "eval": [],
+    "batch_augmentation": null
+  },
+  "dataloader": {
+    "train": {
+      "batch_size": 32,
+      "shuffle": true,
+      "num_workers": 4,
+      "prefetch_factor": 2
+    },
+    "eval": {
+      "batch_size": 32,
+      "shuffle": false,
+      "num_workers": 4,
+      "prefetch_factor": 2
+    }
+  },
+  "model": {
+    "type": "named",
+    "name": "ResNet50",
+    "params": {
+      "out_size": 1
+    }
+  },
+  "loss": {
+    "type": "mean_square_error",
+    "params": {},
+    "regularization": null
+  },
+  "optimizer": {
+    "algorithm": {
+      "type": "SGD",
+      "params": {
+        "lr": 0.0001
+      }
+    },
+    "hooks": []
+  },
+  "runtime": {
+    "device": "cuda",
+    "precision": "float32",
+    "seed": 42,
+    "distributed_config": {
+      "mode": "single"
+    }
+  },
+  "training": {
+    "epochs": 30,
+    "test_after_fit": true,
+    "early_stopping": null
+  },
+  "outputs": {
+    "metrics": [
+      {
+        "type": "mae",
+        "params": {}
+      },
+      {
+        "type": "rmse",
+        "params": {}
+      }
+    ],
+    "visualization": [],
+    "artifacts": {
+      "root_dir": "runs",
+      "log_batches": false,
+      "checkpoint": null
+    }
+  }
+}

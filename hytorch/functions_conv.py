@@ -58,16 +58,15 @@ class Conv2d(Function):
         xp = cuda.get_array_module(x)
 
         from hytorch.backends.cuda.runtime import (
-            selected, conv2d as native_conv, current_config, capturing_step, image_dweight_enabled,
+            selected, conv2d as native_conv, current_config, capturing_step,
         )
-        mode = selected("conv", x)
+        mode = selected("conv", x, W, b)
         from hytorch.backends.cuda.runtime import _counts
         _counts['path_conv_' + (mode or 'default')] += 1
         if mode is not None:
             config = current_config()
             if (config.get("training_kernels") and mode == "im2col" and Config.enable_backprop
-                    and capturing_step.get() and config["dweight"] == "packed"
-                    and not image_dweight_enabled(x, W.shape[0], W.shape[2:], self.stride, self.pad)):
+                    and capturing_step.get() and config["dweight"] == "packed"):
                 y, self.columns = native_conv(x, W, b, self.stride, self.pad, variant=mode,
                                               tile=config["tile"], keep_columns=True)
                 return y
@@ -121,14 +120,19 @@ class Deconv2d(Function):
             out_h, out_w = pair(self.outsize)
         img_shape = (N, OC, out_h, out_w)
 
-        from hytorch.backends.cuda.runtime import current_config, deconv_columns
-        if xp is not np and current_config().get("training_kernels"):
+        from hytorch.backends.cuda.runtime import current_config, deconv_columns, selected
+        native = xp is not np and current_config().get("training_kernels") and selected("conv", x, Weight)
+        if native:
             gcol = deconv_columns(x, Weight)
         else:
             gcol = xp.tensordot(Weight, x, (0, 1))
         gcol = xp.rollaxis(gcol, 3)
-        y = col2im_array(gcol, img_shape, (KH, KW), self.stride, self.pad,
-                         to_matrix=False)
+        if native and (KH,KW,SH,SW,PH,PW) == (1,1,1,1,0,0) and (out_h,out_w) == (H,W):
+            from hytorch.backends.cuda.full_native import pack
+            y = pack(gcol[:,:,0,0])
+        else:
+            y = col2im_array(gcol, img_shape, (KH, KW), self.stride, self.pad,
+                             to_matrix=False)
         # b, k, h, w
         if b is not None:
             self.no_bias = True
@@ -174,14 +178,17 @@ class Conv2DGradW(Function):
             gW_matrix = cpu_gemm(gy_matrix.transpose(1, 0), col)
             return gW_matrix.reshape(gy.shape[1], x.shape[1], kh, kw)
 
-        from hytorch.backends.cuda.runtime import current_config, packed_dweight, _counts
-        _counts['path_dweight_' + current_config().get('dweight','cupy')] += 1
-        if current_config().get("dweight", "cupy") == "packed":
+        from hytorch.backends.cuda.runtime import capturing_step, selected, packed_dweight, _counts
+        mode = selected("dweight", x, gy)
+        _counts['path_dweight_' + (mode or 'cupy')] += 1
+        if mode == "packed":
             try:
                 return packed_dweight(x, gy, self.kernel_size, self.stride, self.pad, self.columns)
-            except NotImplementedError:
-                if current_config().get("training_kernels"):
+            except NotImplementedError as exc:
+                if capturing_step.get():
                     raise
+                from hytorch.backends.cuda import full_native
+                full_native.fallback("Conv2DGradW",str(exc))
                 _counts["dweight_fallback"] += 1
         col = im2col_array(x, self.kernel_size, self.stride, self.pad,
                            to_matrix=False)
@@ -214,8 +221,9 @@ class Pooling(Function):
     def forward(self, x):
         from hytorch.backends.cuda.runtime import selected, max_pool2d
         from hytorch.backends.cuda.runtime import _counts
-        _counts['path_pool_' + ('native' if selected('pool',x) is not None else 'default')] += 1
-        if selected("pool", x) is not None:
+        mode = selected("pool", x)
+        _counts['path_pool_' + (mode or 'default')] += 1
+        if mode == "native":
             y, self.indexes = max_pool2d(x, self.kernel_size, self.stride, self.pad)
             return y
         col = im2col_array(x, self.kernel_size, self.stride, self.pad,
@@ -311,8 +319,8 @@ class AveragePooling(Function):
     def backward(self, gy):
         # TODO(Koki): This is simple implementation
         N, C, OH, OW = gy.shape
-        KW, KH = pair(self.kernel_size)
-        gy /= (KW * KH)
+        KH, KW = pair(self.kernel_size)
+        gy /= gy.dtype.type(KW * KH)
         gcol = broadcast_to(gy.reshape(-1), (KH, KW, N * C * OH * OW))
         gcol = gcol.reshape(KH, KW, N, C, OH, OW).transpose(2, 3, 0, 1, 4, 5)
         gx = col2im(gcol, self.input_shape, self.kernel_size, self.stride,
@@ -485,11 +493,14 @@ def col2im_array(col, img_shape, kernel_size, stride, pad, to_matrix=True):
     xp = cuda.get_array_module(col)
     if xp != np:
         from hytorch.backends.cuda.runtime import selected, col2im as native_col2im, _counts
-        _counts['path_col2im_' + ('native' if selected('col2im',col)=='native' else 'default')] += 1
-        if selected("col2im", col) == "native":
+        mode = selected("col2im", col)
+        _counts['path_col2im_' + (mode or 'default')] += 1
+        if mode == "native":
             try:
                 return native_col2im(col, img_shape, (SH, SW), (PH, PW))
-            except NotImplementedError:
+            except NotImplementedError as exc:
+                from hytorch.backends.cuda import full_native
+                full_native.fallback("Col2im",str(exc))
                 _counts["col2im_fallback_unsupported"] += 1
         img = _col2im_gpu(col, SH, SW, PH, PW, H, W)
         return img

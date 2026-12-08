@@ -142,7 +142,7 @@ class OperatorSelector:
     def select(self,run_id,context,evidence):
         if not isinstance(run_id,str) or not run_id.strip(): raise ValueError('run_id required')
         from hytorch.backends.cuda.runtime import current_config,backend
-        if set(context.get('current_config',{})) != set(current_config()):
+        if set(context.get('current_config',{})) - {'training_kernels'} != set(current_config()) - {'training_kernels'}:
             raise ValueError('complete current_config required')
         with backend(**context['current_config']):
             pass
@@ -175,7 +175,7 @@ def configuration_change(current,change):
     """Temporary scope for one whole training phase, preserving all other keys."""
     from hytorch.backends.cuda.runtime import backend,current_config
     action_key(change)
-    if set(current)!=set(current_config()) or current.get(change['operator'])!=change['before']:
+    if set(current)-{'training_kernels'}!=set(current_config())-{'training_kernels'} or current.get(change['operator'])!=change['before']:
         raise ValueError('stale or incomplete configuration')
     trial=dict(current); trial[change['operator']]=change['after']
     with backend(**trial):

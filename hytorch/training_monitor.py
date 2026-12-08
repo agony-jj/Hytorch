@@ -40,7 +40,8 @@ class _CudaTimer:
             self.selector = ("pci", self.module.cuda.Device(device).pci_bus_id)
             self.pool = self.module.get_default_memory_pool()
         else:
-            self.selector = ("uuid", _text(self.module.cuda.get_device_properties(device).uuid))
+            uuid = getattr(self.module.cuda.get_device_properties(device), "uuid", None)
+            self.selector = ("uuid", _text(uuid)) if uuid else None
 
     def stream(self):
         if self.backend == "cupy":
@@ -235,6 +236,11 @@ class TrainingMonitor:
                 self.errors.append("CUDA timer unavailable: " + str(exc))
                 self._timer = None
                 self.event_status = "UNAVAILABLE"
+        if selector is None and self.resources and self.cuda_backend == "torch" and self._timer is not None:
+            try:
+                selector = ("pci", importlib.import_module("cupy").cuda.Device(self.gpu_index).pci_bus_id)
+            except (ImportError, RuntimeError) as exc:
+                self.errors.append("GPU PCI identity unavailable: " + str(exc))
         self.selector = selector
         if self.nvtx:
             try:

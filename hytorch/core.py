@@ -112,6 +112,11 @@ class Variable:
         # from hytorch.functions import reshape
         return hytorch.functions.reshape(self, shape)
 
+    def transpose(self, *axes):
+        if len(axes) == 1 and isinstance(axes[0], (tuple, list)):
+            axes = tuple(axes[0])
+        return hytorch.functions.transpose(self, axes or None)
+
     def sum(self, axis=None, keepdims=False):   # 实现从Variable对象中调用sum
         from hytorch.functions import sum         # ?
         return sum(self, axis, keepdims)

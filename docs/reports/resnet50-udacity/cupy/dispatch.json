@@ -1,0 +1,9 @@
+{
+  "path_conv_default": 372908,
+  "path_pool_default": 7036,
+  "path_matmul_default_forward": 7036,
+  "path_matmul_default_gradient": 12000,
+  "path_col2im_default": 330000,
+  "path_relu_backward_default": 294000,
+  "path_dweight_cupy": 318000
+}

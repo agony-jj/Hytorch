@@ -454,6 +454,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "out_size": {"type": "integer", "minimum": 1},
                 "pretrained": {
                   "description": "使用框架自带预训练参数",
                   "type": "boolean"
