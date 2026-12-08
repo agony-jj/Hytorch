@@ -57,3 +57,20 @@ def test_invalid_input_no_output(tmp_path):
 def test_no_overwrite(tmp_path):
     generate_report(materials(),output_dir=tmp_path/'report')
     with pytest.raises(ValueError):generate_report(materials(),output_dir=tmp_path/'report')
+
+
+def test_report_includes_the_selected_execution_plan(tmp_path):
+    m = materials()
+    m["resource_optimization"] = {
+        "status": "completed",
+        "execution_plan": {
+            "baseline_plan": "cupy",
+            "selected_plan": "native",
+            "search_seconds": 1.25,
+            "reason": "estimated training savings cover selection cost",
+        },
+    }
+    m["training"]["metrics"]["runner_end_to_end_seconds"] = 8.0
+    report = generate_report(m, output_dir=tmp_path / "report")
+    assert "正式训练前选择了 native" in report["payload"]["content"]
+    assert "runner_end_to_end_seconds" in report["payload"]["content"]

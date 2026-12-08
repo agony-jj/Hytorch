@@ -170,22 +170,25 @@ Get-Content "$runDir/report/report.md" -Encoding UTF8
 | `training/artifacts/` | 图表、监控和优化产物 |
 | `training/artifacts/optimization/qualification.json` | 算子候选资格与过滤依据 |
 | `training/artifacts/optimization/experiments.json` | 基准/试验窗口、奖励及实际处置 |
-| `operator-memory.sqlite` | 当前真实工作流的策略历史及价值记录 |
+| `training/artifacts/execution_plan.json` | 训练前的执行方案、候选校验、分发计数和试选耗时 |
+| `operator-memory.sqlite` | 逐轮试选模式的历史及价值记录 |
 | `report/report.md`、`report/materials.json` | 报告正文与依据 |
 
-**主链路通过**：整体 `status=succeeded`，`benchmark`、`training_builder`、`training_build`、`training_runner`、`reporter` 均成功；训练 `status=completed`，轮数符合实际配置，指标有效且报告可读。Monitor 和优化循环由 Runner 内部调用，不要求它们单独出现在上述节点表中。
+**主链路通过**：整体 `status=succeeded`，`benchmark`、`training_builder`、`training_build`、`training_runner`、`reporter` 均成功；训练 `status=completed`，轮数符合实际配置，指标有效且报告可读。监控与训练前方案选择由 Runner 调用，不要求它们单独出现在上述节点表中。
 
-**优化闭环单独验收**：监控窗口有足够有效采样，获得可比较的基准/试验窗口及有效奖励，实际执行路径与选中算子一致，保留/回退正确，Memory 记录与价值更新一致。流程成功不等于加速，负收益也可以是有效试验结果。
+**逐轮试选旧模式的闭环验收**：监控窗口有足够有效采样，获得可比较的基准/试验窗口及有效奖励，实际执行路径与选中算子一致，保留/回退正确，Memory 记录与价值更新一致。流程成功不等于加速，负收益也可以是有效试验结果。
 
-### 当前状态与交接重点（2026-12-02）
+### 逐轮试选早期实验（2026-12-02）
 
 固定提示词实验已完成 10 轮真实训练，主链路通过。但该次每轮约 0.084 秒，短于监控采样间隔 0.2 秒；5 次优化尝试均因 `trial_guard_unavailable` 判为不可比较并回退。**这次完整链路实验尚未通过有效优化反馈验收。**
 
-接手工作的重点是调整实验负载或监控/评估窗口，验证有效奖励、价值更新和策略保留，再用重复实验评估稳定收益。不要把保护性回退直接当成算法故障。当前 Runner 的优化窗口固定为单轮，扩展多轮窗口需要实现，不能只修改提示词。更详细的既有测试和局部实验记录见 [算子优化验收说明](contracts/operator_optimization/acceptance.md)。
+接手工作的重点是调整实验负载或监控/评估窗口，验证有效奖励、价值更新和策略保留，再用重复实验评估稳定收益。不要把保护性回退直接当成算法故障。逐轮试选模式的优化窗口固定为单轮，扩展多轮窗口需要实现，不能只修改提示词。更详细的既有测试和局部实验记录见 [算子优化验收说明](contracts/operator_optimization/acceptance.md)。
 
-## 7. 当前算子选择、奖励与价值更新
+## 7. 执行方案选择与逐轮试选
 
-本节对应 `autopilot/operator_optimization.py`、`operator_loop.py` 和 `strategy_evaluator.py` 的当前实现。选择和评价均由程序完成，不调用 LLM。算法采用 **softmax 价值抽样与均匀探索的混合策略**；当前没有使用 UCB 的置信上界或按访问次数计算探索奖励。
+开启算子优化时，真实 Runner 默认在训练前选择 `cupy`、`native-eager` 或 `native`，然后固定方案完成正式训练。启动和计时见 [执行方案对照](docs/cuda_usage.md#正式训练前选择执行方案)。
+
+以下为 `--operator-optimization-mode online` 的逐轮试选流程，对应 `autopilot/operator_optimization.py`、`operator_loop.py` 和 `strategy_evaluator.py` 的当前实现。选择和评价均由程序完成，不调用 LLM。算法采用 **softmax 价值抽样与均匀探索的混合策略**；当前没有使用 UCB 的置信上界或按访问次数计算探索奖励。
 
 ### 候选空间与单项试验
 
@@ -265,7 +268,7 @@ GPU 利用率不参与候选排序、选择概率或奖励计算，仅作为异�
 
 ```powershell
 python -m pytest -q tests/test_real_workflow.py tests/test_reporter.py tests/test_default_interaction_regression.py
-python -m pytest -q tests/test_operator_selection.py tests/test_strategy_evaluator.py tests/test_operator_loop.py
+python -m pytest -q tests/test_execution_plan.py tests/test_operator_selection.py tests/test_strategy_evaluator.py tests/test_operator_loop.py
 ```
 
 GPU 闭环测试还依赖本地数据、`runs/steering-final-check/config.json` 及 CUDA 环境，新机器可能跳过；`skipped` 不代表真实 GPU 验收通过。

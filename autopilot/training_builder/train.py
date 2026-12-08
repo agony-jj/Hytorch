@@ -128,7 +128,10 @@ def main(argv=None, *, runner=None) -> int:
     parser = argparse.ArgumentParser(description="从 Training Builder 内部配置装配训练程序")
     parser.add_argument("--config", type=Path, required=True, help="完整训练配置 JSON")
     parser.add_argument('--gpu-monitor', action='store_true', help='Enable GPU resource monitoring')
-    parser.add_argument('--operator-optimization', action='store_true')
+    parser.add_argument('--operator-optimization', action='store_true',
+                        help='Select an execution plan before formal training')
+    parser.add_argument('--operator-optimization-mode', choices=('pretrain', 'online'), default='pretrain',
+                        help='Use online to reproduce the earlier per-epoch operator trials')
     parser.add_argument('--cuda-backend', '--steering-backend', dest='steering_backend',
                         choices=('auto', 'cupy', 'handwritten'), default='auto',
                         help='GPU models use handwritten CUDA operators by default; cupy selects the reference')
@@ -150,7 +153,9 @@ def main(argv=None, *, runner=None) -> int:
 
             runner = TrainingRunner()
         off = {"activation": "off", "context_summary": "", "evidence": [], "trigger": None}
-        outcome = runner.run(program, {"run_id": run_id, "gpu_monitor": dict(off, activation='on' if args.gpu_monitor or args.operator_optimization else 'off'),
+        monitor = args.gpu_monitor or (args.operator_optimization and args.operator_optimization_mode == "online")
+        outcome = runner.run(program, {"run_id": run_id, "gpu_monitor": dict(off, activation='on' if monitor else 'off'),
+                                       "operator_optimization_mode": args.operator_optimization_mode,
                                        "steering_backend": args.steering_backend,
                                        "cuda_graph": args.cuda_graph,
                                        "operator_optimization": dict(off,activation='on' if args.operator_optimization else 'off')})

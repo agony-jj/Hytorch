@@ -32,7 +32,7 @@ def test_real_loop_keep_rollback_and_context_cleanup(program,monkeypatch):
     monkeypatch.setattr(loop,'CompletedTimer',Timer)
     before=current_config()
     result=TrainingRunner().run(program,dict(run_id='controlled-timer',gpu_monitor={'activation':'on'},
-        operator_optimization={'activation':'on'},optimization_options={'gpu_guard':False}))
+        operator_optimization={'activation':'on'},operator_optimization_mode='online',optimization_options={'gpu_guard':False}))
     assert result['status']=='succeeded',result['error']
     assert current_config()==before
     records=result['payload']['resource_optimization']['strategy_records']
@@ -67,7 +67,7 @@ def test_trial_failure_aborts_and_restores_context(program,monkeypatch):
     monkeypatch.setattr(ConfiguredTrainer,'train_one_epoch',fail)
     before=current_config()
     r=TrainingRunner().run(program,dict(run_id='fault',gpu_monitor={'activation':'on'},
-        operator_optimization={'activation':'on'},optimization_options={'gpu_guard':False}))
+        operator_optimization={'activation':'on'},operator_optimization_mode='online',optimization_options={'gpu_guard':False}))
     assert r['status']=='failed' and 'injected' in r['error']
     assert current_config()==before
     doc=json.loads((program.outputs.recorder.artifact_dir/'optimization/experiments.json').read_text())

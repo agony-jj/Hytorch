@@ -35,6 +35,9 @@ def facts(materials):
     lines=[f"任务：{t['description']}",f"实验执行状态：{e['status']}。训练状态：{r['status']}。",
            f"运行数据类型：{'模拟' if t['mock'] else '真实'}。配置状态：{c['status']}。"]
     if 'completed_epochs' in r:lines.append(f"已完成训练轮数：{r['completed_epochs']}。")
+    if plan := o.get("execution_plan"):
+        lines.append(f"正式训练前选择了 {plan['selected_plan']}，起点为 {plan['baseline_plan']}，"
+                     f"选择耗时 {plan['search_seconds']:.3f} 秒。")
     for key,value in sorted(r.get('metrics',{}).items()):lines.append(f"指标 {key}：{value}。")
     for call in e['calls']:
         lines.append(f"模块 {call['node_id']}：{call['status']}。"+(f"原因：{call['error']}" if call.get('error') else ''))
