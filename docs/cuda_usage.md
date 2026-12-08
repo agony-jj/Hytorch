@@ -97,3 +97,18 @@ python -m benchmarks.verify_resnet_steering_weights runs/resnet-native
 正式三十轮计时关闭 GPU Monitor、供应商调用日志及算子搜索，包含图预热、数据加载、逐批指标、逐轮验证、检查点和最终权重写盘。单独的监控实验通过 --monitor 启用框架 GPUMonitor。捕图期间的 CUDA 节点数和重放计数属于执行证据，逐算子插桩的耗时需要独立交错复测。
 
 历史 CuPy 与 PyTorch 完整结果各运行一次。本次手写完整结果也单次运行。历史组与本次组并非交错复测，阅读耗时比时同时查看硬件状态、训练窗口与进程总时长。报告及原始记录见 [实验索引](reports/README.md)。
+
+## 正式训练前选择执行方案
+
+在同一张 GPU 上做一组对照。两个目录均保留最终预测和权重，每轮检查点设置保持一致。
+
+```bash
+python -m benchmarks.bench_resnet_steering --backend cupy --config contracts/training_builder/examples/udacity_resnet50.json --run-dir runs/resnet-fixed-cupy --save
+python -m benchmarks.bench_resnet_steering --backend auto --config contracts/training_builder/examples/udacity_resnet50.json --run-dir runs/resnet-plan-selection --save
+```
+
+`auto` 在正式训练前，用隔离的模型和优化器副本比较 CuPy 常规执行、手写 CUDA 常规执行、手写 CUDA Graph。候选共用训练切片中抽取的批次及随机状态，并对照 CuPy 检查预测、损失和更新后的参数，同时检查梯度形状及有限性。首步预测使用相对容差 0.002、绝对容差 0.00002，跨后端多步预测使用绝对容差 0.0001。Graph 候选需要实际发生重放，并对照手写常规执行逐元素检查梯度和参数。估算包括每轮预热和捕图。预计训练节省能覆盖本次试选时间时才采用新方案，否则使用 CuPy。正式训练从原始状态开始，固定执行方案，并检查损失是否有限。
+
+查看 `artifacts/execution_plan.json` 获取各候选的结果、分发计数和选择理由。`timing.json` 记录试选耗时、训练轮次耗时合计、正式 Runner 耗时和包括测试预测及权重写盘的 benchmark 耗时。从进程启动开始比较时，两组命令可以统一使用 `/usr/bin/time`。
+
+真实工作流的算子优化入口和 Training Builder 的 `--operator-optimization` 默认走训练前选择。复现逐轮切换实验可以给 Builder 指定 `--operator-optimization-mode online`。

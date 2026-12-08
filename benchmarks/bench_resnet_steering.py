@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 from pathlib import Path
+from time import perf_counter
 
 import cupy as cp
 import numpy as np
@@ -62,17 +63,14 @@ def save_weights(program, adapter, directory):
     np.savez(directory/"final_weights.npz", **weights)
 
 
-def vendor_counts(before):
-    return {k: v-before.get(k, 0) for k, v in runtime.dispatch_stats().items() if v > before.get(k, 0)}
-
-
 def run(args):
+    started = perf_counter()
     config = load_training_config(args.config)
     directory = args.run_dir
     directory.mkdir(parents=True,exist_ok=True)
     program = build_training_program(config,run_dir=directory)
     # Materialize each arm from the same RNG state through the same eager path.
-    with runtime.backend() if args.backend in ("cupy","torch") else runtime.handwritten_backend():
+    with runtime.backend() if args.backend in ("auto", "cupy", "torch") else runtime.handwritten_backend():
         initialize(program)
     metric = DrivingMetrics(["mae", "rmse"])
     program.outputs.classification = metric
@@ -105,13 +103,15 @@ def run(args):
             return outputs
         trainer.training_step = torch_step
         program.create_trainer = lambda: trainer
-    before = runtime.dispatch_stats().copy()
     # The shared DataLoader gets the same shuffles regardless of adapter setup.
     np.random.seed(config["runtime"]["seed"])
+    selecting = args.backend == "auto"
     controls = dict(run_id=directory.name, gpu_monitor={"activation": "on" if args.monitor else "off"},
-                    operator_optimization={"activation": "off"})
-    controls["steering_backend"] = "cupy" if args.backend in ("cupy","torch") else "handwritten"
-    controls["cuda_graph"] = "auto" if args.backend=="native" else "off"
+                    operator_optimization={"activation": "on" if selecting else "off"},
+                    record_timing=True, record_dispatch=True, check_training_loss=True)
+    controls["steering_backend"] = ("auto" if selecting else
+                                    "cupy" if args.backend in ("cupy", "torch") else "handwritten")
+    controls["cuda_graph"] = "auto" if args.backend in ("auto", "native") else "off"
     program.outputs.recorder.log("benchmark_backend", backend=args.backend, input_gradients=False)
     outcome = TrainingRunner().run(program,controls)
     (directory/"runner.json").write_text(json.dumps(outcome, indent=2))
@@ -125,8 +125,14 @@ def run(args):
             writer.writerow([program.dataloaders.test.dataset.identity(i)["frame_index"], float(t), float(p)])
     if args.save:
         save_weights(program, adapter, directory)
-    (directory/"dispatch.json").write_text(json.dumps(vendor_counts(before), indent=2))
-    print(outcome["payload"]["training"], flush=True)
+    training = outcome["payload"]["training"]
+    timing = {key: training["metrics"][key] for key in
+              ("search_seconds", "training_seconds", "formal_run_seconds", "runner_end_to_end_seconds")}
+    timing["end_to_end_seconds"] = perf_counter() - started
+    timing["selected_plan"] = outcome["payload"]["resource_optimization"].get(
+        "execution_plan", {}).get("selected_plan", args.backend)
+    (directory/"timing.json").write_text(json.dumps(timing, indent=2))
+    print(training, flush=True)
 
 
 
@@ -134,7 +140,8 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config",type=Path,required=True)
     parser.add_argument("--run-dir",type=Path,required=True)
-    parser.add_argument("--backend",choices=["cupy","native-eager","native","torch"],default="native")
+    parser.add_argument("--backend",choices=["auto","cupy","native-eager","native","torch"],default="native",
+                        help="auto selects one execution plan before training")
     parser.add_argument("--checkpoint-each-epoch",action="store_true")
     parser.add_argument("--monitor",action="store_true")
     parser.add_argument("--save",action="store_true")

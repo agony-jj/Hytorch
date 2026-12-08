@@ -5,11 +5,14 @@ from contextlib import ExitStack
 from collections import Counter
 import csv
 import hashlib
+import json
+from time import perf_counter
 
 import numpy as np
 from hytorch import cuda, no_grad, test_mode
 
 from .contracts import AgentResult
+from .execution_plan import FiniteTrainingLoss, PLANS, configure_gpu_execution, select_execution_plan
 
 
 def _metrics(values, prefix=""):
@@ -29,6 +32,7 @@ def _artifacts(recorder):
 
 class TrainingRunner:
     def run(self, program, controls) -> AgentResult:
+        started = formal_started = perf_counter()
         recorder = program.outputs.recorder
         training = {"status": "failed", "completed_epochs": 0, "metrics": {}}
         resource = {"status": "not_enabled"}
@@ -39,34 +43,48 @@ class TrainingRunner:
         monitor = None
         optimization = None
         execution = ExitStack()
+        plan_path = None
+        search_seconds = 0.0
+        record_timing = controls.get("record_timing", False)
         try:
+            selection = controls.get("steering_backend", "auto")
+            graph = controls.get("cuda_graph", "auto")
+            enabled = controls["operator_optimization"]["activation"] != "off"
+            mode = controls.get("operator_optimization_mode", "pretrain")
+            if enabled and mode not in ("pretrain", "online"):
+                raise ValueError("operator_optimization_mode must be pretrain or online")
+            tuning = enabled and mode == "online"
+            selecting = enabled and mode == "pretrain"
+            if enabled and selection != "auto":
+                raise ValueError("operator optimization requires an automatic backend")
+            if selection == "handwritten" and not program.runtime.gpu:
+                raise ValueError("fixed handwritten CUDA requires a GPU")
+            eligible = getattr(program, "graph_eligible", False)
+            if selecting:
+                record_timing = True
+                config = json.loads(recorder.config_path.read_text(encoding="utf8"))
+                choice = select_execution_plan(program, config, allow_graph=graph == "auto")
+                search_seconds = choice["search_seconds"]
+                selection, graph = PLANS[choice["selected_plan"]]
+                resource["status"] = "completed"
+                resource["execution_plan"] = {key: choice[key] for key in
+                                              ("baseline_plan", "selected_plan", "search_seconds", "reason")}
+                plan_path = recorder.artifact_dir / "execution_plan.json"
+                plan_path.write_text(json.dumps(choice, indent=2, allow_nan=False), encoding="utf8")
+                recorder.log("execution_plan", **resource["execution_plan"])
+            formal_started = perf_counter()
             trainer = program.create_trainer()
-            selection = controls.get('steering_backend', 'auto')
-            eligible = getattr(program, 'graph_eligible', False)
-            tuning = controls['operator_optimization']['activation'] != 'off'
-            if selection == 'handwritten' and (not program.runtime.gpu or tuning):
-                raise ValueError('Fixed handwritten CUDA requires a GPU and operator optimization off')
-            if selection == 'cupy' and tuning:
-                raise ValueError('Fixed CuPy and automatic operator selection cannot be combined')
+            if selecting or controls.get("check_training_loss", False):
+                guard = FiniteTrainingLoss()
+                guard.set_trainer(trainer)
+                trainer.callbacks.append(guard)
             if program.runtime.gpu:
                 from hytorch.backends.cuda import runtime as rt
-                if selection == 'cupy':
-                    execution.enter_context(rt.backend())
-                elif selection == 'handwritten':
-                    execution.enter_context(rt.handwritten_backend())
-                trainer.handwritten = (eligible and not tuning and rt.training_kernels_enabled()
-                                       and controls.get('cuda_graph','auto') == 'auto')
-                if trainer.handwritten:
-                    parent = cuda.cp.cuda.get_current_stream()
-                    stream = cuda.cp.cuda.Stream(non_blocking=True)
-                    stream.wait_event(parent.record())
-                    execution.enter_context(stream)
-                    execution.callback(lambda: parent.wait_event(stream.record()))
-                    execution.callback(setattr, trainer.optimizer, 'backend', trainer.optimizer.backend)
-                    trainer.optimizer.backend = 'native'
+
+                configure_gpu_execution(trainer, selection, graph, eligible and not tuning, execution)
                 counts_before = Counter(rt.dispatch_stats())
-                implementation = 'operator_loop' if tuning else rt.backend_name()
-                recorder.log('steering_backend', implementation=implementation, graph_eligible=trainer.handwritten,
+                implementation = "operator_loop" if tuning else rt.backend_name()
+                recorder.log("steering_backend", implementation=implementation, graph_eligible=trainer.handwritten,
                              operators=rt.current_config())
             if controls['gpu_monitor']['activation'] == 'on':
                 from .gpu_monitor import GPUMonitor
@@ -81,7 +99,7 @@ class TrainingRunner:
                 except Exception as exc:
                     resource.update(status='partial', note=str(exc))
             loaders = program.dataloaders
-            if controls['operator_optimization']['activation'] != 'off':
+            if tuning:
                 if not program.runtime.gpu:
                     raise ValueError('operator optimization requires GPU training')
                 if monitor is None:
@@ -112,8 +130,10 @@ class TrainingRunner:
                     _steering_trace(program, loaders.test)
             training["status"] = "completed"
             if program.runtime.gpu:
-                recorder.log('steering_dispatch', counts=dict(Counter(rt.dispatch_stats()) - counts_before),
-                             updates=trainer.global_step)
+                dispatch = dict(Counter(rt.dispatch_stats()) - counts_before)
+                recorder.log("steering_dispatch", counts=dispatch, updates=trainer.global_step)
+                if controls.get("record_dispatch"):
+                    (recorder.run_dir / "dispatch.json").write_text(json.dumps(dispatch, indent=2), encoding="utf8")
         except (Exception, KeyboardInterrupt) as exc:
             error = str(exc) or type(exc).__name__
         finally:
@@ -140,6 +160,15 @@ class TrainingRunner:
             training["completed_epochs"] = len(trainer.history)
             training["metrics"].update(_metrics(trainer.history[-1]))
         training["metrics"].update(test_metrics)
+        if record_timing:
+            finished = perf_counter()
+            history = trainer.history if trainer is not None else []
+            training["metrics"].update(
+                search_seconds=search_seconds,
+                training_seconds=sum(epoch.get("epoch_time", 0.0) for epoch in history),
+                formal_run_seconds=finished - formal_started,
+                runner_end_to_end_seconds=finished - started,
+            )
 
         try:
             recorder.save_summary(training, run_id=controls["run_id"], error=error)
@@ -147,6 +176,8 @@ class TrainingRunner:
             error = f"{error}；保存训练摘要失败：{exc}" if error else f"保存训练摘要失败：{exc}"
             training["status"] = "failed"
         payload["artifacts"] = _artifacts(recorder)
+        if plan_path is not None and plan_path.is_file():
+            payload["artifacts"].append({"kind": "execution_plan", "path": str(plan_path)})
         if monitor is not None:
             payload['artifacts'].extend(monitor.artifacts())
         if optimization is not None:

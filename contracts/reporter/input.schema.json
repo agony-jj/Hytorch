@@ -205,6 +205,18 @@
             "description": "窗口"
           }
         },
+        "execution_plan": {
+          "type": "object",
+          "description": "正式训练前的整套执行方案选择",
+          "properties": {
+            "baseline_plan": {"enum": ["cupy", "native-eager", "native"]},
+            "selected_plan": {"enum": ["cupy", "native-eager", "native"]},
+            "search_seconds": {"type": "number", "minimum": 0},
+            "reason": {"type": "string", "minLength": 1}
+          },
+          "required": ["baseline_plan", "selected_plan", "search_seconds", "reason"],
+          "additionalProperties": false
+        },
         "strategy_records": {
           "type": "array",
           "description": "已结算记录",
