@@ -94,7 +94,7 @@ python -m benchmarks.verify_resnet_steering_weights runs/resnet-native
 
 ## Monitor 与正式计时
 
-正式三十轮计时关闭 GPU Monitor、供应商调用日志及算子搜索，包含图预热、数据加载、逐批指标、逐轮验证、检查点和最终权重写盘。单独的监控实验通过 --monitor 启用框架 GPUMonitor。捕图期间的 CUDA 节点数和重放计数属于执行证据，逐算子插桩的耗时需要独立交错复测。
+RTX 4070 固定后端对照的三十轮计时关闭 GPU Monitor、供应商调用日志及算子搜索，包含图预热、数据加载、逐批指标、逐轮验证、检查点和最终权重写盘。单独的监控实验通过 --monitor 启用框架 GPUMonitor。捕图期间的 CUDA 节点数和重放计数属于执行证据，逐算子插桩的耗时需要独立交错复测。
 
 历史 CuPy 与 PyTorch 完整结果各运行一次。本次手写完整结果也单次运行。历史组与本次组并非交错复测，阅读耗时比时同时查看硬件状态、训练窗口与进程总时长。报告及原始记录见 [实验索引](reports/README.md)。
 
