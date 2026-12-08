@@ -2,7 +2,9 @@
 
 自制深度学习框架，以及面向训练任务的自然语言理解和工作流调度系统。
 
-当前已接通真实单卡链路：Master → Scheduler → Benchmark → Training Builder（配置生成与组件构建）→ Training Runner → Reporter。训练过程中可启用 GPU Monitor、算子选择、效果评估及 Memory 记录。旧 mock 入口保留用于回归。PS 当前仅支持单进程配置，不执行多卡或多服务器训练。
+当前已接通真实单卡链路：Master → Scheduler → Benchmark → Training Builder（配置生成与组件构建）→ Training Runner → Reporter。启用算子 Agent 后，Runner 默认先试跑并选定一套 GPU 执行方案，再用该方案完成正式训练。GPU Monitor 可独立启用。旧 mock 入口保留用于回归。PS 当前仅支持单进程配置。
+
+算子 Agent 的候选、选择规则、复现命令和 30 轮实测见 [训练前执行方案选择](#7-训练前执行方案选择)。
 
 ## RTX 4070 手写 CUDA 交付
 
@@ -168,8 +170,8 @@ Get-Content "$runDir/report/report.md" -Encoding UTF8
 | `training/config.json` | 实际训练配置 |
 | `training/metrics.jsonl`、`training/summary.json` | 指标与训练汇总 |
 | `training/artifacts/` | 图表、监控和优化产物 |
-| `training/artifacts/optimization/qualification.json` | 算子候选资格与过滤依据 |
-| `training/artifacts/optimization/experiments.json` | 基准/试验窗口、奖励及实际处置 |
+| `training/artifacts/optimization/qualification.json` | 逐轮试选模式的候选资格与过滤依据 |
+| `training/artifacts/optimization/experiments.json` | 逐轮试选模式的基准/试验窗口、奖励及实际处置 |
 | `training/artifacts/execution_plan.json` | 训练前的执行方案、候选校验、分发计数和试选耗时 |
 | `operator-memory.sqlite` | 逐轮试选模式的历史及价值记录 |
 | `report/report.md`、`report/materials.json` | 报告正文与依据 |
@@ -184,13 +186,49 @@ Get-Content "$runDir/report/report.md" -Encoding UTF8
 
 接手工作的重点是调整实验负载或监控/评估窗口，验证有效奖励、价值更新和策略保留，再用重复实验评估稳定收益。不要把保护性回退直接当成算法故障。逐轮试选模式的优化窗口固定为单轮，扩展多轮窗口需要实现，不能只修改提示词。更详细的既有测试和局部实验记录见 [算子优化验收说明](contracts/operator_optimization/acceptance.md)。
 
-## 7. 执行方案选择与逐轮试选
+## 7. 训练前执行方案选择
 
-开启算子优化时，真实 Runner 默认在训练前选择 `cupy`、`native-eager` 或 `native`，然后固定方案完成正式训练。启动和计时见 [执行方案对照](docs/cuda_usage.md#正式训练前选择执行方案)。
+GPU 训练启用算子优化后，Runner 默认进入 `pretrain` 模式。它比较整套执行方案，覆盖算子后端和 CUDA Graph 设置。
 
-以下为 `--operator-optimization-mode online` 的逐轮试选流程，对应 `autopilot/operator_optimization.py`、`operator_loop.py` 和 `strategy_evaluator.py` 的当前实现。选择和评价均由程序完成，不调用 LLM。算法采用 **softmax 价值抽样与均匀探索的混合策略**；当前没有使用 UCB 的置信上界或按访问次数计算探索奖励。
+| 方案 | 算子后端 | CUDA Graph |
+|---|---|---|
+| `cupy` | CuPy | 关闭，作为试选基线 |
+| `native-eager` | 手写 CUDA C | 关闭 |
+| `native` | 手写 CUDA C | 启用，候选必须验证实际重放 |
 
-### 候选空间与单项试验
+1. **试跑与校验。** 从训练集抽取相同批次，在隔离的模型和优化器副本上试跑各候选。校验预测、损失、参数和梯度，并记录分发计数和失败原因。Graph 候选以通过校验的手写常规执行为参照。
+2. **选择。** 用合格候选的批次耗时估算全程训练时间。最快候选相对 CuPy 的预计节省超过试选耗时才采用，否则使用 CuPy。这个判断由程序根据当次测量完成，无需 LLM 或 Memory。
+3. **正式训练。** 从原始模型和优化器状态开始，整次训练固定所选方案。选中 `native` 时，各轮按框架规则预热、捕图和重放。正式训练逐批检查损失是否有限，参数和梯度的逐项校验在试选阶段完成。
+
+### 30 轮对照与计时
+
+在同一张 GPU 上依次运行以下命令。两组共用 ResNet-50 配置、Udacity 完整切分和随机种子。环境、数据准备及校验细节见 [CUDA 使用说明](docs/cuda_usage.md#正式训练前选择执行方案)。
+
+```bash
+python -m benchmarks.bench_resnet_steering --backend cupy --config contracts/training_builder/examples/udacity_resnet50.json --run-dir runs/resnet-fixed-cupy --save
+python -m benchmarks.bench_resnet_steering --backend auto --config contracts/training_builder/examples/udacity_resnet50.json --run-dir runs/resnet-plan-selection --save
+```
+
+性能测试脚本用 `--backend auto` 启用 Agent。省略 `--backend` 时，脚本固定使用 `native`。
+
+查看 `artifacts/execution_plan.json` 中的候选结果和选中理由，再用 `timing.json` 比较以下耗时。
+
+- `training_seconds` 是正式训练各轮的训练段累计，含数据加载、每批指标和损失检查。搜索、逐轮验证和最终测试分别在训练段之外。
+- `search_seconds` 是正式训练前的采样、试跑和候选校验开销。
+- `end_to_end_seconds` 覆盖初始化、搜索、训练、验证、测试预测和权重写盘。它反映一次完整运行是否收回搜索开销。
+
+RTX 3090 单次对照每组完成 30 轮、6,000 次更新，在相同的 504 张测试图上评价。Agent 根据试跑选中了 `native`，正式训练记录 5,970 次 Graph 重放。端到端用时下降 37.7%。 [实验记录](https://github.com/agony-jj/Hytorch/pull/7)
+
+| 对照组 | 正式训练段（秒） | 搜索（秒） | 端到端（秒） | 测试 MAE | 测试 RMSE |
+|---|---:|---:|---:|---:|---:|
+| 关闭 Agent，固定 `cupy` | 907.05 | 0.00 | 1,006.90 | 0.071903 | 0.123412 |
+| 开启 Agent，自动选中 `native` | 528.28 | 3.36 | 627.35 | 0.072255 | 0.123410 |
+
+### 逐轮试选模式（历史对照）
+
+Training Builder 可用 `--operator-optimization --operator-optimization-mode online` 复现旧工作流。该模式通过 `OperatorLoop` 按轮比较单项算子改动，以 **softmax 价值抽样与均匀探索的混合策略** 使用 Memory 反馈。以下候选和价值更新规则适用于这一模式。
+
+#### 候选空间与单项试验
 
 候选库为 `autopilot/profiles/operator_candidates.v1.json`，动作定义为 `a=(配置项, before, after)`。以下是实现库范围，不代表任意模型都可以选择全部实现：
 
@@ -207,7 +245,7 @@ Get-Content "$runDir/report/report.md" -Encoding UTF8
 
 Runner 维护已接受配置 `C_t`。每个周期先运行基准窗口，再只更改一个配置项运行试验窗口，当前两个窗口各为一个完整训练轮次（`W=1`）。改动被保留后持续生效，下次试验基于新的已接受配置；回退仅撤销本次改动，保留此前接受的其他配置。同一配置项可以进一步替换实现，包括经验证后切回默认实现。
 
-### 历史上下文与选择概率
+#### 历史上下文与选择概率
 
 Memory 按上下文 `k` 和动作 `a` 存储价值 `Q(k,a)` 与有效反馈次数 `N(k,a)`。上下文包含硬件、框架/算子版本、模型结构、输入规格、batch size、精度、优化器、Worker 数和当前完整算子配置。当前采用严格匹配；未匹配时 `Q=0, N=0`。接受改动后配置变化，可能进入新上下文，不能假定所有历史价值都能沿用。
 
@@ -223,7 +261,7 @@ $$
 
 当前默认 `tau=0.1`、`epsilon=0.1`，按 P 随机抽取一项动作，而非直接取最大 Q。tau 越小越倾向高价值动作；epsilon 给所有合法动作保留探索机会。冷启动 Q 全为零时均匀抽样。程序先减最大 Q 再求指数以保证数值稳定。N 用于记录有效评价次数，当前不参与概率公式。
 
-### 奖励计算与保留条件
+#### 奖励计算与保留条件
 
 令 `T_base` 为当前已接受配置的基准训练耗时，`T_trial` 为应用单项改动后的试验训练耗时：
 
@@ -237,7 +275,7 @@ $$
 
 默认保留阈值 `delta=0.02`：可比试验 `r > 0.02` 才保留，否则回退。恰好 2% 也回退。收益不足阈值或为负，只要测量有效，仍用于价值更新。
 
-### 价值更新与异常处理
+#### 价值更新与异常处理
 
 在 Runner 实际执行保留/回退后，Evaluator 结算反馈，Memory 仅更新本次上下文及动作：
 
@@ -256,7 +294,7 @@ $$
 
 数值或执行故障会终止训练；当前没有自动检查点恢复。GPU 持续骤降触发回退并暂停本次运行后续探索。Memory 写入失败会标记 `memory_incomplete` 并停止后续探索。选择记录保存候选、Q/N 快照、概率和抽样结果；反馈保存窗口、奖励、建议与实际处置。结算按唯一选择编号去重，避免重复更新 Q。
 
-### GPU 利用率的作用
+#### GPU 利用率的作用
 
 GPU 利用率不参与候选排序、选择概率或奖励计算，仅作为异常保护。默认基准利用率至少 20% 时，若试验短窗口均值连续 3 次同时满足“相对下降超过 50%”和“绝对下降超过 20 个百分点”，判为持续骤降；当前每个短窗口使用两次采样。
 
