@@ -44,7 +44,7 @@ def main():
 
     @sio.on("connect")
     def connect(sid,environ):
-        print("Simulator connected",sid,flush=True)
+        print("Simulator connected",sid,environ["QUERY_STRING"],flush=True)
         control(sid,0,0)
 
     @sio.on("telemetry")

@@ -1,0 +1,95 @@
+{
+  "date": "2026-12-09",
+  "client": "Udacity Unity Windows 64-bit / Unity 5.4.2f2",
+  "architecture": "HyTorch ResNet-50 handwritten CUDA FP32",
+  "python_socketio": "4.6.1",
+  "python_engineio": "3.13.0",
+  "connect_log": [
+    "Simulator connected 3dbae7648daf4559a2bf7ba13a960dfd EIO=4&transport=websocket"
+  ],
+  "frame_count": 599,
+  "moving_frames_speed_above_0_1": 448,
+  "maximum_speed": 14.24,
+  "user_observation": "The car moved, then hit the roadside or fell into water.",
+  "closed_loop_passed": false,
+  "scope": "First 599 telemetry frames of the first real Unity session",
+  "first_frames": [
+    {
+      "speed": 0.0,
+      "steering": -0.02373,
+      "throttle": 0.999
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.02305,
+      "throttle": 0.999
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.0211,
+      "throttle": 1.0
+    },
+    {
+      "speed": 0.36,
+      "steering": -0.01725,
+      "throttle": 0.998
+    },
+    {
+      "speed": 2.72,
+      "steering": -0.02229,
+      "throttle": 0.925
+    }
+  ],
+  "last_frames": [
+    {
+      "speed": 0.0,
+      "steering": -0.01743,
+      "throttle": 1.0
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.07158,
+      "throttle": 0.995
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.06154,
+      "throttle": 0.996
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.06403,
+      "throttle": 0.996
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.06444,
+      "throttle": 0.996
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.08083,
+      "throttle": 0.993
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.03944,
+      "throttle": 0.998
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.06539,
+      "throttle": 0.996
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.03773,
+      "throttle": 0.999
+    },
+    {
+      "speed": 0.0,
+      "steering": -0.07191,
+      "throttle": 0.995
+    }
+  ]
+}

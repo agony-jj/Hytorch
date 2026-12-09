@@ -7,7 +7,7 @@
 
 ## 安装与运行
 
-将 Windows 模拟器解压到本地目录，在已有 CUDA 环境安装服务依赖。Unity 2016 客户端采用 Engine.IO 3，服务依赖固定 Socket.IO 4 与 Engine.IO 3。
+将 Windows 模拟器解压到本地目录，在已有 CUDA 环境安装服务依赖。本次 Windows Unity 模拟器的程序集将地址固定为 `ws://127.0.0.1:4567/socket.io/?EIO=4&transport=websocket`。服务沿用参考项目的 `python-socketio==4.6.1` 与 `python-engineio==3.13.0` 兼容组合；`python-engineio 3.14.2` 会拒绝该握手，出现 unsupported version 报错。请安装下面的固定依赖，已启动的服务需要重启后生效。
 
 ```bash
 python -m pip install -r donkeycar_hy/requirements-simulator.txt
@@ -31,6 +31,10 @@ python -m donkeycar_hy.drive_simulator --architecture donkey --weights runs/donk
 保存权重后先运行独立测试集回放，再使用 telemetry 图像检查请求、推理和 steer 返回。离线 MSE 描述固定数据上的转向回归误差。模拟器中的完整连续绕行还取决于轨迹偏移、纠偏样本和闭环稳定性，需要在运行记录中注明实测情况。
 
 2026-12-08 在本机 Windows / WSL2 完成安装。Unity 5.4.2f2 程序启动并加载脚本程序集，Direct3D 11 识别到 RTX 4070，Windows localhost 访问模型服务返回 HTTP 200。三张真实测试图通过 telemetry 请求得到 steer 返回，与三十轮保存的离线预测最大绝对差为 0，单次请求约 154–203 ms。原始 [协议记录](reports/resnet50-udacity/simulator-protocol-check.json) 随结果提供。该验证覆盖服务加载和请求响应，连续完整绕行仍待实测。
+
+2026-12-09 将 Engine.IO 恢复为 3.13.0 后，真实 Unity 客户端使用上述 WebSocket 地址连接成功。该次前 599 帧 telemetry 的[记录摘要](reports/resnet50-udacity/simulator-unity-check.json)中，448 帧车速高于 0.1，最高车速 14.24，说明图片上传、手写 CUDA 推理和控制返回均已贯通。后段车速降为 0，用户确认此前已行驶，随后撞到路边或落水。本次试跑未通过闭环驾驶验证。此前三张图片测试使用 Python 客户端，未覆盖 Unity 的握手差异。
+
+若日志持续显示 `speed=0.00`，先查看此前车速及模拟器画面。曾正常行驶后停下，与始终未收到控制是不同情况；发生碰撞或离开道路时，可返回菜单重新进入赛道测试。服务中的 `throttle` 是发出的控制值，是否实际行驶要结合后续 telemetry 速度判断。
 
 本机入口位于 `%USERPROFILE%\Documents\Codex\UdacitySimulator`。依次打开 Start-HyTorch.cmd 和 Start-Simulator.cmd。如出现分辨率窗口，先选择窗口模式并点击 Play，再进入 Autonomous Mode 和第一条赛道。
 
